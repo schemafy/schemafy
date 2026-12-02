@@ -89,7 +89,8 @@ class MemoControllerTest {
                 "schemaId": "06D6VZBWHSDJBBG0H7D156YZ98",
                 "author": {
                     "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                    "name": "testuser"
+                    "name": "testuser",
+                    "authorState": "ACTIVE"
                 },
                 "positions": {"x":0,"y":0},
                 "createdAt": "2025-11-23T10:00:00Z",
@@ -100,7 +101,8 @@ class MemoControllerTest {
                         "memoId": "06D6W1GAHD51T5NJPK29Q6BCR8",
                         "author": {
                             "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                            "name": "testuser"
+                            "name": "testuser",
+                            "authorState": "ACTIVE"
                         },
                         "body": "메모 내용",
                         "createdAt": "2025-11-23T10:00:00Z",
@@ -152,6 +154,8 @@ class MemoControllerTest {
                     .description("작성자 ID"),
                 fieldWithPath("author.name")
                     .description("작성자 이름"),
+                fieldWithPath("author.authorState")
+                    .description("작성자 상태 (ACTIVE, INACTIVE, SUSPENDED), 조회되지 않으면 null"),
                 fieldWithPath("positions")
                     .description("메모 위치 객체"),
                 fieldWithPath("positions.x")
@@ -175,6 +179,8 @@ class MemoControllerTest {
                 fieldWithPath(
                     "comments[].author.name")
                     .description("작성자 이름"),
+                fieldWithPath("comments[].author.authorState")
+                    .description("작성자 상태 (ACTIVE, INACTIVE, SUSPENDED), 조회되지 않으면 null"),
                 fieldWithPath("comments[].body")
                     .description("댓글 내용"),
                 fieldWithPath("comments[].createdAt")
@@ -195,7 +201,8 @@ class MemoControllerTest {
                 "schemaId": "06D6VZBWHSDJBBG0H7D156YZ98",
                 "author": {
                     "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                    "name": "testuser"
+                    "name": "testuser",
+                    "authorState": "ACTIVE"
                 },
                 "positions": {"x":0,"y":0},
                 "createdAt": "2025-11-23T10:00:00Z",
@@ -206,7 +213,8 @@ class MemoControllerTest {
                         "memoId": "06D6W1GAHD51T5NJPK29Q6BCR8",
                         "author": {
                             "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                            "name": "testuser"
+                            "name": "testuser",
+                            "authorState": "ACTIVE"
                         },
                         "body": "메모 내용",
                         "createdAt": "2025-11-23T10:00:00Z",
@@ -247,6 +255,8 @@ class MemoControllerTest {
                     .description("작성자 ID"),
                 fieldWithPath("author.name")
                     .description("작성자 이름"),
+                fieldWithPath("author.authorState")
+                    .description("작성자 상태 (ACTIVE, INACTIVE, SUSPENDED), 조회되지 않으면 null"),
                 fieldWithPath("positions")
                     .description("메모 위치 객체"),
                 fieldWithPath("positions.x")
@@ -270,6 +280,8 @@ class MemoControllerTest {
                 fieldWithPath(
                     "comments[].author.name")
                     .description("작성자 이름"),
+                fieldWithPath("comments[].author.authorState")
+                    .description("작성자 상태 (ACTIVE, INACTIVE, SUSPENDED), 조회되지 않으면 null"),
                 fieldWithPath("comments[].body")
                     .description("댓글 내용"),
                 fieldWithPath("comments[].createdAt")
@@ -290,7 +302,8 @@ class MemoControllerTest {
                 "schemaId": "06D6VZBWHSDJBBG0H7D156YZ98",
                 "author": {
                     "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                    "name": "testuser"
+                    "name": "testuser",
+                    "authorState": "ACTIVE"
                 },
                 "positions": {"x":0,"y":0},
                 "createdAt": "2025-11-23T10:00:00Z",
@@ -325,7 +338,8 @@ class MemoControllerTest {
                 "schemaId": "06D6VZBWHSDJBBG0H7D156YZ98",
                 "author": {
                     "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                    "name": "testuser"
+                    "name": "testuser",
+                    "authorState": "ACTIVE"
                 },
                 "positions": {"x":0,"y":0},
                 "createdAt": "2025-11-23T10:00:00Z",
@@ -377,6 +391,8 @@ class MemoControllerTest {
                     .description("작성자 ID"),
                 fieldWithPath("author.name")
                     .description("작성자 이름"),
+                fieldWithPath("author.authorState")
+                    .description("작성자 상태 (ACTIVE, INACTIVE, SUSPENDED), 조회되지 않으면 null"),
                 fieldWithPath("positions")
                     .description("메모 위치 객체"),
                 fieldWithPath("positions.x")
@@ -393,12 +409,14 @@ class MemoControllerTest {
   @DisplayName("메모 생성 API는 positions 객체를 허용한다")
   void createMemoAcceptsObjectValue() throws Exception {
     given(memoOrchestrator.createMemo(any(CreateMemoRequest.class), any()))
-        .willReturn(Mono.just(MemoDetailResponse.builder()
-            .id("06D6W1GAHD51T5NJPK29Q6BCR8")
-            .schemaId("06D6VZBWHSDJBBG0H7D156YZ98")
-            .positions(objectMapper.readTree("{\"x\":10,\"y\":20}"))
-            .comments(List.of())
-            .build()));
+        .willReturn(Mono.just(new MemoDetailResponse(
+            "06D6W1GAHD51T5NJPK29Q6BCR8",
+            "06D6VZBWHSDJBBG0H7D156YZ98",
+            null,
+            objectMapper.readTree("{\"x\":10,\"y\":20}"),
+            null,
+            null,
+            List.of())));
 
     webTestClient.post()
         .uri(API_BASE_PATH + "/memos")
@@ -534,7 +552,8 @@ class MemoControllerTest {
                 "memoId": "06D6W1GAHD51T5NJPK29Q6BCR8",
                 "author": {
                     "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                    "name": "testuser"
+                    "name": "testuser",
+                    "authorState": "ACTIVE"
                 },
                 "body": "댓글 내용",
                 "createdAt": "2025-11-23T10:00:00Z",
@@ -581,6 +600,8 @@ class MemoControllerTest {
                     .description("작성자 ID"),
                 fieldWithPath("author.name")
                     .description("작성자 이름"),
+                fieldWithPath("author.authorState")
+                    .description("작성자 상태 (ACTIVE, INACTIVE, SUSPENDED), 조회되지 않으면 null"),
                 fieldWithPath("body")
                     .description("댓글 내용"),
                 fieldWithPath("createdAt")
@@ -600,7 +621,8 @@ class MemoControllerTest {
                 "memoId": "06D6W1GAHD51T5NJPK29Q6BCR8",
                 "author": {
                     "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                    "name": "testuser"
+                    "name": "testuser",
+                    "authorState": "ACTIVE"
                 },
                 "body": "댓글 내용",
                 "createdAt": "2025-11-23T10:00:00Z",
@@ -639,6 +661,8 @@ class MemoControllerTest {
                     .description("작성자 ID"),
                 fieldWithPath("[].author.name")
                     .description("작성자 이름"),
+                fieldWithPath("[].author.authorState")
+                    .description("작성자 상태 (ACTIVE, INACTIVE, SUSPENDED), 조회되지 않으면 null"),
                 fieldWithPath("[].body")
                     .description("댓글 내용"),
                 fieldWithPath("[].createdAt")
@@ -661,7 +685,8 @@ class MemoControllerTest {
                 "memoId": "06D6W1GAHD51T5NJPK29Q6BCR8",
                 "author": {
                     "id": "01ARZ3NDEKTSV4RRFFQ69G5FAV",
-                    "name": "testuser"
+                    "name": "testuser",
+                    "authorState": "ACTIVE"
                 },
                 "body": "수정된 내용",
                 "createdAt": "2025-11-23T10:00:00Z",
@@ -709,6 +734,8 @@ class MemoControllerTest {
                     .description("작성자 ID"),
                 fieldWithPath("author.name")
                     .description("작성자 이름"),
+                fieldWithPath("author.authorState")
+                    .description("작성자 상태 (ACTIVE, INACTIVE, SUSPENDED), 조회되지 않으면 null"),
                 fieldWithPath("body")
                     .description("댓글 내용"),
                 fieldWithPath("createdAt")

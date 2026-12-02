@@ -184,7 +184,7 @@ public class CollaborationWebSocketHandler implements WebSocketHandler {
     Mono<Void> userStateMonitor = Flux
         .interval(presenceProperties.getHeartbeatInterval())
         .takeUntilOther(closeSignal)
-        .flatMap(tick -> getUserState(userId))
+        .flatMap(tick -> getUserState(userId).takeUntilOther(closeSignal))
         .takeUntil(state -> state != UserState.ACTIVE)
         .filter(state -> state != UserState.ACTIVE)
         .flatMap(state -> closeForUserState(session, state))

@@ -1,5 +1,6 @@
 package com.schemafy.api.collaboration.service;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
@@ -102,7 +103,12 @@ public class SessionRegistry {
                   userId, error);
               return Mono.empty();
             }))
-        .then();
+        .then()
+        .timeout(Duration.ofSeconds(5))
+        .onErrorResume(error -> {
+          log.warn("Failed to close withdrawn user's sessions: userId={}", userId, error);
+          return Mono.empty();
+        });
   }
 
 }

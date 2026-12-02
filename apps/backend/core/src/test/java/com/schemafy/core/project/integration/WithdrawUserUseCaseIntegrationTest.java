@@ -18,13 +18,13 @@ import com.schemafy.core.project.domain.ProjectRole;
 import com.schemafy.core.project.domain.Workspace;
 import com.schemafy.core.project.domain.WorkspaceMember;
 import com.schemafy.core.project.domain.WorkspaceRole;
-import com.schemafy.core.project.domain.exception.WorkspaceErrorCode;
 import com.schemafy.core.ulid.application.service.UlidGenerator;
 import com.schemafy.core.user.application.port.in.WithdrawUserCommand;
 import com.schemafy.core.user.application.port.in.WithdrawUserUseCase;
 import com.schemafy.core.user.application.port.out.FindUserByIdPort;
 import com.schemafy.core.user.domain.User;
 import com.schemafy.core.user.domain.UserStatus;
+import com.schemafy.core.user.domain.exception.UserErrorCode;
 
 import reactor.test.StepVerifier;
 
@@ -138,7 +138,7 @@ class WithdrawUserUseCaseIntegrationTest extends ProjectDomainIntegrationSupport
     StepVerifier.create(withdrawUserUseCase.withdrawUser(
         new WithdrawUserCommand(user.id())))
         .expectErrorMatches(DomainException
-            .hasErrorCode(WorkspaceErrorCode.LAST_ADMIN_CANNOT_LEAVE))
+            .hasErrorCode(UserErrorCode.WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE))
         .verify();
 
     User unchanged = findUserByIdPort.findUserById(user.id()).block();
@@ -176,7 +176,7 @@ class WithdrawUserUseCaseIntegrationTest extends ProjectDomainIntegrationSupport
     StepVerifier.create(withdrawUserUseCase.withdrawUser(
         new WithdrawUserCommand(user.id())))
         .expectErrorMatches(DomainException
-            .hasErrorCode(WorkspaceErrorCode.LAST_ADMIN_CANNOT_LEAVE))
+            .hasErrorCode(UserErrorCode.WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE))
         .verify();
 
     User unchanged = findUserByIdPort.findUserById(user.id()).block();

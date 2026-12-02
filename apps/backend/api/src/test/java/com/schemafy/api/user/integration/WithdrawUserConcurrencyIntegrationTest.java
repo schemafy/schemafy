@@ -43,7 +43,6 @@ import com.schemafy.core.project.domain.Project;
 import com.schemafy.core.project.domain.ProjectRole;
 import com.schemafy.core.project.domain.Workspace;
 import com.schemafy.core.project.domain.WorkspaceRole;
-import com.schemafy.core.project.domain.exception.WorkspaceErrorCode;
 import com.schemafy.core.user.application.port.in.WithdrawUserCommand;
 import com.schemafy.core.user.application.port.in.WithdrawUserUseCase;
 import com.schemafy.core.user.domain.User;
@@ -166,7 +165,7 @@ class WithdrawUserConcurrencyIntegrationTest extends ProjectHttpTestSupport {
     assertThat(outcomes.stream().filter(error -> error == null)).hasSize(1);
     assertThat(failures).hasSize(1);
     assertThat(DomainException.hasErrorCode(
-        WorkspaceErrorCode.LAST_ADMIN_CANNOT_LEAVE).test(failures.getFirst()))
+        UserErrorCode.WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE).test(failures.getFirst()))
         .isTrue();
     assertThat(workspaceMemberRepository.countByWorkspaceIdAndRoleAndDeletedAtIsNull(
         workspace.getId(), WorkspaceRole.ADMIN.name()).block()).isEqualTo(1L);

@@ -26,7 +26,6 @@ import com.schemafy.core.project.domain.Project;
 import com.schemafy.core.project.domain.Workspace;
 import com.schemafy.core.project.domain.WorkspaceMember;
 import com.schemafy.core.project.domain.WorkspaceRole;
-import com.schemafy.core.project.domain.exception.WorkspaceErrorCode;
 import com.schemafy.core.ulid.application.service.UlidGenerator;
 import com.schemafy.core.user.application.port.in.WithdrawUserCommand;
 import com.schemafy.core.user.application.port.out.AuthTokenPort;
@@ -129,7 +128,7 @@ class WithdrawUserServiceTest {
 
     StepVerifier.create(sut.withdrawUser(new WithdrawUserCommand(user.id())))
         .expectErrorMatches(DomainException.hasErrorCode(
-            WorkspaceErrorCode.LAST_ADMIN_CANNOT_LEAVE))
+            UserErrorCode.WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE))
         .verify();
 
     verify(leaveWorkspaceUseCase, never()).leaveWorkspace(any());
@@ -215,6 +214,23 @@ class WithdrawUserServiceTest {
         .verify();
 
     verify(updateUserPort, never()).updateUser(any());
+  }
+
+  @Test
+  @DisplayName("커밋 완료가 5초 이후여도 탈퇴 성공과 토큰 정리를 유지한다")
+  void withdrawUser_doesNotCancelCommit() {
+    User user = activeUser();
+    given(workspacePort.findByUserId(user.id())).willReturn(Flux.empty());
+    given(findUserByIdPort.findUserByIdForUpdate(user.id())).willReturn(Mono.just(user));
+    given(transactionalOperator.transactional(any(Mono.class)))
+        .willAnswer(invocation -> invocation.<Mono<String>>getArgument(0)
+            .flatMap(email -> Mono.delay(Duration.ofSeconds(6)).thenReturn(email)));
+
+    StepVerifier.withVirtualTime(() -> sut.withdrawUser(new WithdrawUserCommand(user.id())))
+        .thenAwait(Duration.ofSeconds(6))
+        .verifyComplete();
+
+    verify(authTokenPort, Mockito.times(2)).delete(any(), eq(user.email()));
   }
 
   @Test

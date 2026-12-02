@@ -1,6 +1,7 @@
 package com.schemafy.core.user.application.service;
 
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.reactive.TransactionalOperator;
 
 import com.schemafy.core.common.exception.DomainException;
 import com.schemafy.core.user.application.port.in.ChangePasswordCommand;
@@ -21,6 +22,7 @@ import reactor.core.publisher.Mono;
 @RequiredArgsConstructor
 class ChangePasswordService implements ChangePasswordUseCase {
 
+  private final TransactionalOperator transactionalOperator;
   private final FindUserByIdPort findUserByIdPort;
   private final PasswordHashPort passwordHashPort;
   private final UpdateUserPasswordPort updateUserPasswordPort;
@@ -37,16 +39,19 @@ class ChangePasswordService implements ChangePasswordUseCase {
     if (command.resetToken() != null || command.currentPassword() == null) {
       return Mono.error(new DomainException(UserErrorCode.INVALID_PARAMETER));
     }
-    return findUserByIdPort.findUserById(userId)
+    return findUserByIdPort.findActiveUserByIdForUpdate(userId)
         .switchIfEmpty(Mono.error(new DomainException(UserErrorCode.NOT_FOUND)))
         .flatMap(user -> {
-          if (user.password() == null)
+          if (user.password() == null) {
             return Mono.error(new DomainException(UserErrorCode.PASSWORD_CHANGE_UNAVAILABLE));
+          }
           return passwordHashPort.matches(command.currentPassword(), user.password())
               .filter(Boolean::booleanValue)
               .switchIfEmpty(Mono.error(new DomainException(UserErrorCode.CURRENT_PASSWORD_INVALID)))
-              .then(hashAndUpdatePassword(userId, command.newPassword()));
-        });
+              .then(hashNewPassword(command.newPassword()))
+              .flatMap(encodedPassword -> updateUserPasswordPort.updateUserPassword(userId, encodedPassword));
+        })
+        .as(transactionalOperator::transactional);
   }
 
   private Mono<Void> changeWithResetToken(ChangePasswordCommand command) {
@@ -61,8 +66,16 @@ class ChangePasswordService implements ChangePasswordUseCase {
   }
 
   private Mono<Void> hashAndUpdatePassword(String userId, String newPassword) {
-    return Mono.defer(() -> passwordHashPort.hash(newPassword))
-        .flatMap(hash -> updateUserPasswordPort.updateUserPassword(userId, hash));
+    return hashNewPassword(newPassword)
+        .flatMap(encodedPassword -> transactionalOperator.transactional(
+            findUserByIdPort.findActiveUserByIdForUpdate(userId)
+                .switchIfEmpty(Mono.error(new DomainException(UserErrorCode.NOT_FOUND)))
+                .then(updateUserPasswordPort.updateUserPassword(userId,
+                    encodedPassword))));
+  }
+
+  private Mono<String> hashNewPassword(String newPassword) {
+    return Mono.defer(() -> passwordHashPort.hash(newPassword));
   }
 
 }

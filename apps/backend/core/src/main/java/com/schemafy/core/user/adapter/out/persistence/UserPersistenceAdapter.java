@@ -60,6 +60,12 @@ class UserPersistenceAdapter implements
   }
 
   @Override
+  public Mono<User> findActiveUserByIdForUpdate(String userId) {
+    return userRepository.findActiveByIdForUpdate(userId)
+        .map(userMapper::toDomain);
+  }
+
+  @Override
   public Flux<User> findUsersByIds(Set<String> userIds) {
     return userRepository.findAllById(userIds)
         .map(userMapper::toDomain);
@@ -73,11 +79,7 @@ class UserPersistenceAdapter implements
 
   @Override
   public Mono<Void> updateUserPassword(String userId, String encodedPassword) {
-    return userRepository.findById(userId)
-        .flatMap(entity -> {
-          entity.setPassword(encodedPassword);
-          return userRepository.save(entity);
-        })
+    return userRepository.updatePassword(userId, encodedPassword)
         .then();
   }
 

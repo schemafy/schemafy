@@ -1,7 +1,5 @@
 package com.schemafy.api.user.controller;
 
-import java.time.Duration;
-
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -33,8 +31,8 @@ public class UserController {
 
   private final GetUserByIdUseCase getUserByIdUseCase;
   private final WithdrawUserUseCase withdrawUserUseCase;
-  private final JwtTokenIssuer jwtTokenIssuer;
   private final SessionRegistry sessionRegistry;
+  private final JwtTokenIssuer jwtTokenIssuer;
 
   @GetMapping("/users")
   public Mono<ResponseEntity<UserInfoResponse>> getMyInfo(
@@ -68,13 +66,7 @@ public class UserController {
       @AuthenticationPrincipal AuthenticatedUser user) {
     log.info("User withdrawal requested: userId={}", user.userId());
     return withdrawUserUseCase.withdrawUser(new WithdrawUserCommand(user.userId()))
-        .then(sessionRegistry.closeSessionsByUserId(user.userId())
-            .timeout(Duration.ofSeconds(5))
-            .onErrorResume(error -> {
-              log.warn("Failed to close withdrawn user's sessions: userId={}",
-                  user.userId(), error);
-              return Mono.empty();
-            }))
+        .then(sessionRegistry.closeSessionsByUserId(user.userId()))
         .then(Mono.fromSupplier(() -> ResponseEntity.noContent()
             .headers(jwtTokenIssuer.expireTokens())
             .build()));
