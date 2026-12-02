@@ -143,6 +143,7 @@ public interface ProjectMemberRepository
       """)
   Mono<Long> softDeleteByWorkspaceIdAndUserId(String workspaceId, String userId);
 
+  @Modifying
   @Query("""
       UPDATE project_members
       SET deleted_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP

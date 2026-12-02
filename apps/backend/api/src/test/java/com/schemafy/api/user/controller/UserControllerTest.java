@@ -295,7 +295,7 @@ class UserControllerTest extends UserHttpTestSupport {
         .expectStatus().isEqualTo(409)
         .expectBody()
         .jsonPath("$.reason")
-        .isEqualTo("WORKSPACE_LAST_ADMIN_CANNOT_LEAVE")
+        .isEqualTo("USER_WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE")
         .jsonPath("$.workspaceIds")
         .doesNotExist();
 

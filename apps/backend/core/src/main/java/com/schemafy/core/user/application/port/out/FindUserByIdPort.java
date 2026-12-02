@@ -10,4 +10,6 @@ public interface FindUserByIdPort {
 
   Mono<User> findUserByIdForUpdate(String userId);
 
+  Mono<User> findActiveUserByIdForUpdate(String userId);
+
 }

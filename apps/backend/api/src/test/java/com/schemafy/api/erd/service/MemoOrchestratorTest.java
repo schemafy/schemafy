@@ -147,14 +147,14 @@ class MemoOrchestratorTest {
 
     StepVerifier.create(sut.getMemo("memo-1"))
         .assertNext(response -> {
-          assertThat(response.getAuthor().id()).isEqualTo("author-1");
-          assertThat(response.getAuthor().name()).isEqualTo("탈퇴한 사용자");
-          assertThat(response.getComments()).hasSize(2);
-          assertThat(response.getComments().get(0).author().id())
+          assertThat(response.author().id()).isEqualTo("author-1");
+          assertThat(response.author().name()).isEqualTo("Withdrawn user");
+          assertThat(response.comments()).hasSize(2);
+          assertThat(response.comments().get(0).author().id())
               .isEqualTo("author-2");
-          assertThat(response.getComments().get(0).author().name())
-              .isEqualTo("탈퇴한 사용자");
-          assertThat(response.getComments().get(1).author().name())
+          assertThat(response.comments().get(0).author().name())
+              .isEqualTo("Unknown");
+          assertThat(response.comments().get(1).author().name())
               .isEqualTo("활성 작성자");
         })
         .verifyComplete();
@@ -203,7 +203,7 @@ class MemoOrchestratorTest {
   }
 
   @Test
-  @DisplayName("updateMemo: 작성자 행이 없으면 탈퇴한 사용자로 표시한다")
+  @DisplayName("updateMemo: 작성자 행이 없으면 알 수 없는 사용자로 표시한다")
   void updateMemo_unknownUserFallback() throws Exception {
     Memo updated = new Memo(
         "memo-1",
@@ -225,7 +225,8 @@ class MemoOrchestratorTest {
         AuthenticatedUser.of("author-1")))
         .assertNext(response -> {
           assertThat(response.author().id()).isEqualTo("author-1");
-          assertThat(response.author().name()).isEqualTo("탈퇴한 사용자");
+          assertThat(response.author().name()).isEqualTo("Unknown");
+          assertThat(response.author().authorState()).isNull();
         })
         .verifyComplete();
   }

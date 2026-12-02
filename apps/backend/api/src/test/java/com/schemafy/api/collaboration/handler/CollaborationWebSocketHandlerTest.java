@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.springframework.core.io.buffer.DefaultDataBufferFactory;
 import org.springframework.http.HttpHeaders;
@@ -478,6 +479,30 @@ class CollaborationWebSocketHandlerTest {
     verify(collaborationService, never()).handleMessage(any(), any(), any());
     verify(collaborationService, timeout(1000)).removeSession("project-1",
         "session-1");
+  }
+
+  @Test
+  @DisplayName("상태 조회 중 연결이 닫히면 조회를 취소하고 세션을 제거한다")
+  void handle_cancelsPendingStateLookupOnClose() {
+    AtomicBoolean cancelled = new AtomicBoolean();
+    Sinks.One<Boolean> lookupStarted = Sinks.one();
+    given(getUserByIdUseCase.getUserById(any(GetUserByIdQuery.class)))
+        .willReturn(Mono.just(User.signUp("user-1", "test@example.com", "tester", "encoded")),
+            Mono.<User>never().doOnSubscribe(subscription -> lookupStarted.tryEmitValue(true))
+                .doOnCancel(() -> cancelled.set(true)));
+    Sinks.One<CloseStatus> closeSignal = Sinks.one();
+    CollaborationWebSocketHandler handler = givenConnectedSession(
+        Duration.ofMillis(10), Flux.never(), closeSignal);
+
+    StepVerifier.create(handler.handle(session))
+        .then(() -> {
+          lookupStarted.asMono().block(Duration.ofSeconds(2));
+          closeSignal.tryEmitValue(CloseStatus.NORMAL);
+        })
+        .verifyComplete();
+
+    assertThat(cancelled.get()).isTrue();
+    verify(collaborationService).removeSession("project-1", "session-1");
   }
 
   @Test

@@ -3,6 +3,7 @@ package com.schemafy.core.user.application.service;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
 import org.springframework.stereotype.Service;
@@ -29,7 +30,6 @@ import com.schemafy.core.user.application.port.out.FindUserByIdPort;
 import com.schemafy.core.user.application.port.out.UpdateUserPort;
 import com.schemafy.core.user.domain.AuthTokenType;
 import com.schemafy.core.user.domain.User;
-import com.schemafy.core.user.domain.UserStatus;
 import com.schemafy.core.user.domain.exception.UserErrorCode;
 
 import lombok.RequiredArgsConstructor;
@@ -37,6 +37,7 @@ import lombok.extern.slf4j.Slf4j;
 import reactor.core.Exceptions;
 import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Schedulers;
 import reactor.util.retry.Retry;
 
 @Slf4j
@@ -44,7 +45,7 @@ import reactor.util.retry.Retry;
 @RequiredArgsConstructor
 class WithdrawUserService implements WithdrawUserUseCase {
 
-  private static final Duration WITHDRAWAL_TIMEOUT = Duration.ofSeconds(10);
+  private static final Duration WITHDRAWAL_TIMEOUT = Duration.ofSeconds(5);
   private static final int MAX_SCOPE_RETRIES = 3;
 
   private final TransactionalOperator transactionalOperator;
@@ -61,27 +62,37 @@ class WithdrawUserService implements WithdrawUserUseCase {
 
   @Override
   public Mono<Void> withdrawUser(WithdrawUserCommand command) {
-    Mono<String> withdrawal = Mono.defer(() -> discoverScope(command.userId())
-        .flatMap(scope -> withdrawInTransaction(command.userId(), scope)
-            .as(transactionalOperator::transactional)))
-        .retryWhen(Retry.max(MAX_SCOPE_RETRIES)
-            .filter(DomainException.hasErrorCode(
-                UserErrorCode.WITHDRAWAL_CONCURRENTLY_CHANGED))
-            .doBeforeRetry(signal -> log.info(
-                "Retrying user withdrawal after scope change: userId={}, retry={}",
-                command.userId(), signal.totalRetries() + 1)))
-        .onErrorMap(Exceptions::isRetryExhausted,
-            error -> new DomainException(UserErrorCode.WITHDRAWAL_CONCURRENTLY_CHANGED))
-        .timeout(WITHDRAWAL_TIMEOUT)
-        .onErrorMap(TimeoutException.class,
-            error -> new DomainException(UserErrorCode.WITHDRAWAL_TIMEOUT))
-        .doOnError(error -> log.warn(
-            "User withdrawal failed: userId={}, errorType={}",
-            command.userId(),
-            error.getClass().getSimpleName()));
+    return Mono.defer(() -> {
+      long deadline = Schedulers.parallel().now(TimeUnit.NANOSECONDS)
+          + WITHDRAWAL_TIMEOUT.toNanos();
+      Mono<String> withdrawal = Mono.defer(() -> discoverScope(command.userId())
+          .timeout(remainingTime(deadline))
+          .flatMap(scope -> Mono.defer(() -> withdrawInTransaction(command.userId(), scope))
+              .timeout(remainingTime(deadline))
+              .as(transactionalOperator::transactional)))
+          .retryWhen(Retry.max(MAX_SCOPE_RETRIES)
+              .filter(DomainException.hasErrorCode(
+                  UserErrorCode.WITHDRAWAL_CONCURRENTLY_CHANGED))
+              .doBeforeRetry(signal -> log.info(
+                  "Retrying user withdrawal after scope change: userId={}, retry={}",
+                  command.userId(), signal.totalRetries() + 1)))
+          .onErrorMap(Exceptions::isRetryExhausted,
+              error -> new DomainException(UserErrorCode.WITHDRAWAL_CONCURRENTLY_CHANGED))
+          .doOnError(error -> log.warn(
+              "User withdrawal failed: userId={}, errorType={}",
+              command.userId(),
+              error.getClass().getSimpleName()));
 
-    return withdrawal
-        .flatMap(this::clearAuthTokens);
+      return withdrawal
+          .onErrorMap(TimeoutException.class,
+              error -> new DomainException(UserErrorCode.WITHDRAWAL_TIMEOUT))
+          .flatMap(this::clearAuthTokens);
+    });
+  }
+
+  private Duration remainingTime(long deadline) {
+    return Duration.ofNanos(Math.max(0, deadline
+        - Schedulers.parallel().now(TimeUnit.NANOSECONDS)));
   }
 
   private Mono<WithdrawalScope> discoverScope(String userId) {
@@ -107,13 +118,15 @@ class WithdrawUserService implements WithdrawUserUseCase {
         .then(lockProjects(candidateScope.projectIds()))
         .then(Mono.defer(() -> findUserByIdPort
             .findUserByIdForUpdate(userId))
-            .filter(user -> user.status() == UserStatus.ACTIVE)
             .switchIfEmpty(Mono.error(new DomainException(UserErrorCode.NOT_FOUND)))
-            .flatMap(user -> rereadScope(user.id(), candidateScope)
-                .flatMap(workspaces -> validateWorkspaceDepartures(user.id(),
-                    workspaces)
-                    .then(applyWithdrawal(user, workspaces)
-                        .thenReturn(user.email())))));
+            .flatMap(user -> switch (user.status()) {
+            case INACTIVE -> Mono.just(user.email());
+            case SUSPENDED -> Mono.error(new DomainException(UserErrorCode.NOT_FOUND));
+            case ACTIVE -> rereadScope(user.id(), candidateScope)
+                .flatMap(workspaces -> validateWorkspaceDepartures(user.id(), workspaces)
+                    .then(applyWithdrawal(user, workspaces))
+                    .thenReturn(user.email()));
+            }));
   }
 
   private Mono<Void> lockWorkspaces(List<String> workspaceIds) {
@@ -181,7 +194,7 @@ class WithdrawUserService implements WithdrawUserUseCase {
       long totalMembers,
       long adminCount) {
     if (member.isAdmin() && totalMembers > 1 && adminCount <= 1) {
-      throw new DomainException(WorkspaceErrorCode.LAST_ADMIN_CANNOT_LEAVE);
+      throw new DomainException(UserErrorCode.WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE);
     }
   }
 
