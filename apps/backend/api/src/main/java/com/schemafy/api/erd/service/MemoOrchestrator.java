@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.schemafy.api.common.dto.response.UserSummaryResponse;
 import com.schemafy.api.common.security.principal.AuthenticatedUser;
 import com.schemafy.api.erd.controller.dto.request.CreateMemoCommentRequest;
 import com.schemafy.api.erd.controller.dto.request.CreateMemoRequest;
@@ -19,7 +20,6 @@ import com.schemafy.api.erd.controller.dto.response.MemoDetailResponse;
 import com.schemafy.api.erd.controller.dto.response.MemoResponse;
 import com.schemafy.api.erd.service.memo.MemoApiCommandMapper;
 import com.schemafy.api.erd.service.memo.MemoApiResponseMapper;
-import com.schemafy.api.user.controller.dto.response.UserSummaryResponse;
 import com.schemafy.core.common.json.JsonCodec;
 import com.schemafy.core.erd.memo.application.port.in.CreateMemoCommentUseCase;
 import com.schemafy.core.erd.memo.application.port.in.CreateMemoUseCase;
@@ -79,7 +79,7 @@ public class MemoOrchestrator {
       UpdateMemoRequest request, AuthenticatedUser user) {
     return updateMemoPositionUseCase.updateMemoPosition(
         commandMapper.toUpdateMemoPositionCommand(memoId, request, user))
-        .flatMap(memo -> getUserSummary(memo.authorId())
+        .flatMap(memo -> getMemoAuthor(memo.authorId())
             .map(author -> responseMapper.toMemoResponse(memo, author)));
   }
 
@@ -87,7 +87,7 @@ public class MemoOrchestrator {
       CreateMemoCommentRequest request, AuthenticatedUser user) {
     return createMemoCommentUseCase.createMemoComment(
         commandMapper.toCreateMemoCommentCommand(memoId, request, user))
-        .flatMap(comment -> getUserSummary(comment.authorId())
+        .flatMap(comment -> getMemoAuthor(comment.authorId())
             .map(author -> responseMapper.toMemoCommentResponse(comment,
                 author)));
   }
@@ -105,7 +105,7 @@ public class MemoOrchestrator {
     return updateMemoCommentUseCase.updateMemoComment(
         commandMapper.toUpdateMemoCommentCommand(commentId, request,
             user))
-        .flatMap(comment -> getUserSummary(comment.authorId())
+        .flatMap(comment -> getMemoAuthor(comment.authorId())
             .map(author -> responseMapper.toMemoCommentResponse(comment,
                 author)));
   }
@@ -116,23 +116,21 @@ public class MemoOrchestrator {
         .collect(Collectors.toSet());
     authorIds.add(detail.memo().authorId());
 
-    return loadUserSummaryMap(authorIds)
+    return loadMemoAuthorMap(authorIds)
         .map(userMap -> {
           List<MemoCommentResponse> comments = detail.comments().stream()
               .map(comment -> responseMapper.toMemoCommentResponse(comment,
-                  getUserFromMap(userMap, comment.authorId())))
+                  getMemoAuthorFromMap(userMap, comment.authorId())))
               .toList();
 
-          return MemoDetailResponse.builder()
-              .id(detail.memo().id())
-              .schemaId(detail.memo().schemaId())
-              .author(getUserFromMap(userMap, detail.memo().authorId()))
-              .positions(jsonCodec.fromJson(detail.memo().positions(),
-                  JsonNode.class))
-              .createdAt(detail.memo().createdAt())
-              .updatedAt(detail.memo().updatedAt())
-              .comments(comments)
-              .build();
+          return new MemoDetailResponse(
+              detail.memo().id(),
+              detail.memo().schemaId(),
+              getMemoAuthorFromMap(userMap, detail.memo().authorId()),
+              jsonCodec.fromJson(detail.memo().positions(), JsonNode.class),
+              detail.memo().createdAt(),
+              detail.memo().updatedAt(),
+              comments);
         });
   }
 
@@ -145,10 +143,10 @@ public class MemoOrchestrator {
         .map(Memo::authorId)
         .collect(Collectors.toSet());
 
-    return loadUserSummaryMap(authorIds)
+    return loadMemoAuthorMap(authorIds)
         .flatMapMany(userMap -> Flux.fromIterable(memos)
             .map(memo -> responseMapper.toMemoResponse(memo,
-                getUserFromMap(userMap, memo.authorId()))));
+                getMemoAuthorFromMap(userMap, memo.authorId()))));
   }
 
   private Flux<MemoCommentResponse> mapCommentsToResponses(
@@ -161,31 +159,31 @@ public class MemoOrchestrator {
         .map(MemoComment::authorId)
         .collect(Collectors.toSet());
 
-    return loadUserSummaryMap(authorIds)
+    return loadMemoAuthorMap(authorIds)
         .flatMapMany(userMap -> Flux.fromIterable(comments)
             .map(comment -> responseMapper.toMemoCommentResponse(comment,
-                getUserFromMap(userMap, comment.authorId()))));
+                getMemoAuthorFromMap(userMap, comment.authorId()))));
   }
 
-  private Mono<Map<String, UserSummaryResponse>> loadUserSummaryMap(
+  private Mono<Map<String, UserSummaryResponse>> loadMemoAuthorMap(
       Set<String> userIds) {
     if (userIds.isEmpty()) {
       return Mono.just(Collections.emptyMap());
     }
     return getUsersByIdsUseCase.getUsersByIds(new GetUsersByIdsQuery(userIds))
         .collectMap(User::id,
-            user -> new UserSummaryResponse(user.id(), user.name()));
+            responseMapper::toUserSummaryResponse);
   }
 
-  private Mono<UserSummaryResponse> getUserSummary(String userId) {
-    return loadUserSummaryMap(Collections.singleton(userId))
-        .map(userMap -> getUserFromMap(userMap, userId));
+  private Mono<UserSummaryResponse> getMemoAuthor(String userId) {
+    return loadMemoAuthorMap(Collections.singleton(userId))
+        .map(userMap -> getMemoAuthorFromMap(userMap, userId));
   }
 
-  private UserSummaryResponse getUserFromMap(
+  private UserSummaryResponse getMemoAuthorFromMap(
       Map<String, UserSummaryResponse> userMap, String userId) {
-    return userMap.getOrDefault(userId,
-        new UserSummaryResponse(userId, "Unknown"));
+    UserSummaryResponse author = userMap.get(userId);
+    return author == null ? responseMapper.unknownMemoAuthor(userId) : author;
   }
 
 }
