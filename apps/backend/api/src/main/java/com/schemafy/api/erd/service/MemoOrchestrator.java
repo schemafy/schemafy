@@ -9,6 +9,7 @@ import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.schemafy.api.common.dto.response.UserSummaryResponse;
 import com.schemafy.api.common.security.principal.AuthenticatedUser;
 import com.schemafy.api.erd.controller.dto.request.CreateMemoCommentRequest;
 import com.schemafy.api.erd.controller.dto.request.CreateMemoRequest;
@@ -19,7 +20,6 @@ import com.schemafy.api.erd.controller.dto.response.MemoDetailResponse;
 import com.schemafy.api.erd.controller.dto.response.MemoResponse;
 import com.schemafy.api.erd.service.memo.MemoApiCommandMapper;
 import com.schemafy.api.erd.service.memo.MemoApiResponseMapper;
-import com.schemafy.api.user.controller.dto.response.UserSummaryResponse;
 import com.schemafy.core.common.json.JsonCodec;
 import com.schemafy.core.erd.memo.application.port.in.CreateMemoCommentUseCase;
 import com.schemafy.core.erd.memo.application.port.in.CreateMemoUseCase;

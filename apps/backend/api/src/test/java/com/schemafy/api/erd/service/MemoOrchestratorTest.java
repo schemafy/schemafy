@@ -226,7 +226,6 @@ class MemoOrchestratorTest {
         .assertNext(response -> {
           assertThat(response.author().id()).isEqualTo("author-1");
           assertThat(response.author().name()).isEqualTo("Unknown");
-          assertThat(response.author().authorState()).isNull();
         })
         .verifyComplete();
   }
