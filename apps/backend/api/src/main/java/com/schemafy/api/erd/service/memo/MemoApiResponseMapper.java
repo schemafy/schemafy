@@ -2,9 +2,10 @@ package com.schemafy.api.erd.service.memo;
 
 import org.springframework.stereotype.Component;
 
+import com.schemafy.api.common.constant.UserDisplayConstants;
+import com.schemafy.api.common.dto.response.UserSummaryResponse;
 import com.schemafy.api.erd.controller.dto.response.MemoCommentResponse;
 import com.schemafy.api.erd.controller.dto.response.MemoResponse;
-import com.schemafy.api.user.controller.dto.response.UserSummaryResponse;
 import com.schemafy.core.common.json.JsonObjectMetadataConverter;
 import com.schemafy.core.erd.memo.domain.Memo;
 import com.schemafy.core.erd.memo.domain.MemoComment;
@@ -20,15 +21,12 @@ public class MemoApiResponseMapper {
   private final JsonObjectMetadataConverter jsonObjectMetadataConverter;
 
   public UserSummaryResponse toUserSummaryResponse(User user) {
-    String name = user.status() == UserStatus.INACTIVE ? "Withdrawn user" : user.name();
-    return new UserSummaryResponse(user.id(), name, user.status());
+    String name = user.status() == UserStatus.INACTIVE ? UserDisplayConstants.WITHDRAWN_USER_LABEL : user.name();
+    return new UserSummaryResponse(user.id(), name);
   }
 
   public UserSummaryResponse unknownMemoAuthor(String userId) {
-    return new UserSummaryResponse(
-        userId,
-        "Unknown",
-        null);
+    return new UserSummaryResponse(userId, UserDisplayConstants.UNKNOWN_USER_LABEL);
   }
 
   public MemoResponse toMemoResponse(Memo memo, UserSummaryResponse author) {

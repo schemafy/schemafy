@@ -4,7 +4,7 @@ import java.time.Instant;
 import java.util.List;
 
 import com.fasterxml.jackson.databind.JsonNode;
-import com.schemafy.api.user.controller.dto.response.UserSummaryResponse;
+import com.schemafy.api.common.dto.response.UserSummaryResponse;
 
 public record MemoDetailResponse(
     String id,
