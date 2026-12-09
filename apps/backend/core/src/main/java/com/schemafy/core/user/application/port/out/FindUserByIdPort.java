@@ -8,4 +8,8 @@ public interface FindUserByIdPort {
 
   Mono<User> findUserById(String userId);
 
+  Mono<User> findUserByIdForUpdate(String userId);
+
+  Mono<User> findActiveUserByIdForUpdate(String userId);
+
 }
