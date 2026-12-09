@@ -39,6 +39,8 @@ import reactor.core.publisher.Mono;
 @ConditionalOnRedisEnabled
 public class CollaborationWebSocketHandler implements WebSocketHandler {
 
+  private static final Duration USER_STATE_CACHE_TTL = Duration.ofMillis(100);
+
   private final CollaborationDirectMessageSender directMessageSender;
   private final CollaborationService collaborationService;
   private final SessionRegistry sessionRegistry;
@@ -139,6 +141,11 @@ public class CollaborationWebSocketHandler implements WebSocketHandler {
     SessionEntry entry = sessionRegistry.addSession(projectId, sessionId,
         session, authInfo);
 
+    Mono<Void> closeSignal = session.closeStatus().then();
+    Mono<UserState> userStateLookup = Mono.defer(() -> getUserState(userId)
+        .takeUntilOther(closeSignal))
+        .cache(USER_STATE_CACHE_TTL);
+
     Mono<Void> notifyJoin = Mono.defer(() -> collaborationService
         .notifyJoin(projectId, sessionId, userId, userName))
         .doOnError(e -> log.warn(
@@ -146,12 +153,10 @@ public class CollaborationWebSocketHandler implements WebSocketHandler {
             sessionId, e.getMessage()))
         .onErrorResume(e -> Mono.empty());
 
-    Mono<Void> closeSignal = session.closeStatus().then();
-
     Mono<Void> inbound = session.receive()
         .map(this::snapshotInboundMessage)
         .concatMap(message -> handleInboundMessage(session, projectId, sessionId,
-            userId, message))
+            userStateLookup, message))
         .takeUntilOther(closeSignal)
         .doOnError(error -> log.error(
             "[CollaborationWebSocketHandler] Inbound error: sessionId={}",
@@ -184,7 +189,7 @@ public class CollaborationWebSocketHandler implements WebSocketHandler {
     Mono<Void> userStateMonitor = Flux
         .interval(presenceProperties.getHeartbeatInterval())
         .takeUntilOther(closeSignal)
-        .flatMap(tick -> getUserState(userId).takeUntilOther(closeSignal))
+        .flatMap(tick -> userStateLookup.takeUntilOther(closeSignal))
         .takeUntil(state -> state != UserState.ACTIVE)
         .filter(state -> state != UserState.ACTIVE)
         .flatMap(state -> closeForUserState(session, state))
@@ -223,9 +228,9 @@ public class CollaborationWebSocketHandler implements WebSocketHandler {
   }
 
   private Mono<Void> handleInboundMessage(WebSocketSession session,
-      String projectId, String sessionId, String userId,
+      String projectId, String sessionId, Mono<UserState> userStateLookup,
       InboundMessage message) {
-    return getUserState(userId)
+    return userStateLookup
         .flatMap(state -> {
           if (state == UserState.INACTIVE) {
             return handleUnauthenticated(session);

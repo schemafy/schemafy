@@ -13,12 +13,12 @@ public record WorkspaceMemberResponse(String workspaceId, String userId,
 
   public static WorkspaceMemberResponse of(WorkspaceMember member,
       User user) {
-    boolean active = user.status() == UserStatus.ACTIVE;
+    boolean withdrawn = user.status() == UserStatus.INACTIVE;
     return new WorkspaceMemberResponse(
         member.getWorkspaceId(),
         user.id(),
-        active ? user.name() : UserDisplayConstants.WITHDRAWN_USER_LABEL,
-        active ? user.email() : "",
+        withdrawn ? UserDisplayConstants.WITHDRAWN_USER_LABEL : user.name(),
+        withdrawn ? "" : user.email(),
         member.getRole(),
         member.getCreatedAt());
   }

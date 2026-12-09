@@ -67,9 +67,14 @@ class WithdrawUserService implements WithdrawUserUseCase {
           + WITHDRAWAL_TIMEOUT.toNanos();
       Mono<String> withdrawal = Mono.defer(() -> discoverScope(command.userId())
           .timeout(remainingTime(deadline))
-          .flatMap(scope -> Mono.defer(() -> withdrawInTransaction(command.userId(), scope))
-              .timeout(remainingTime(deadline))
-              .as(transactionalOperator::transactional)))
+          .flatMap(scope -> Mono.defer(() -> {
+            Duration transactionTimeout = remainingTime(deadline);
+            if (transactionTimeout.isZero()) {
+              return Mono.error(new TimeoutException());
+            }
+            return withdrawInTransaction(command.userId(), scope)
+                .timeout(transactionTimeout);
+          }).as(transactionalOperator::transactional)))
           .retryWhen(Retry.max(MAX_SCOPE_RETRIES)
               .filter(DomainException.hasErrorCode(
                   UserErrorCode.WITHDRAWAL_CONCURRENTLY_CHANGED))

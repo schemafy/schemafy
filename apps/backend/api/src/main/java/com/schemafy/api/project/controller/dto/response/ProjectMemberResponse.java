@@ -12,11 +12,11 @@ public record ProjectMemberResponse(String projectId, String userId,
     String userName, String userEmail, String role, Instant joinedAt) {
 
   public static ProjectMemberResponse of(ProjectMember member, User user) {
-    boolean active = user.status() == UserStatus.ACTIVE;
+    boolean withdrawn = user.status() == UserStatus.INACTIVE;
     return new ProjectMemberResponse(member.getProjectId(),
         member.getUserId(),
-        active ? user.name() : UserDisplayConstants.WITHDRAWN_USER_LABEL,
-        active ? user.email() : "",
+        withdrawn ? UserDisplayConstants.WITHDRAWN_USER_LABEL : user.name(),
+        withdrawn ? "" : user.email(),
         member.getRole(), member.getJoinedAt());
   }
 
