@@ -39,8 +39,6 @@ import reactor.core.publisher.Mono;
 @ConditionalOnRedisEnabled
 public class CollaborationWebSocketHandler implements WebSocketHandler {
 
-  private static final Duration USER_STATE_CACHE_TTL = Duration.ofMillis(100);
-
   private final CollaborationDirectMessageSender directMessageSender;
   private final CollaborationService collaborationService;
   private final SessionRegistry sessionRegistry;
@@ -144,7 +142,7 @@ public class CollaborationWebSocketHandler implements WebSocketHandler {
     Mono<Void> closeSignal = session.closeStatus().then();
     Mono<UserState> userStateLookup = Mono.defer(() -> getUserState(userId)
         .takeUntilOther(closeSignal))
-        .cache(USER_STATE_CACHE_TTL);
+        .cache(Duration.ofMillis(100));
 
     Mono<Void> notifyJoin = Mono.defer(() -> collaborationService
         .notifyJoin(projectId, sessionId, userId, userName))
@@ -265,6 +263,7 @@ public class CollaborationWebSocketHandler implements WebSocketHandler {
         .filter(user -> user.status() == UserStatus.ACTIVE)
         .map(user -> UserState.ACTIVE)
         .defaultIfEmpty(UserState.INACTIVE)
+        .timeout(Duration.ofSeconds(5))
         .onErrorResume(error -> {
           if (DomainException.hasErrorCode(UserErrorCode.NOT_FOUND)
               .test(error)) {

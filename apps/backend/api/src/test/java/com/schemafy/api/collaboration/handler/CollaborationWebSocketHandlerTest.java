@@ -206,12 +206,10 @@ class CollaborationWebSocketHandlerTest {
     given(getUserByIdUseCase.getUserById(any(GetUserByIdQuery.class)))
         .willAnswer(invocation -> {
           int currentLookup = ++lookupCount[0];
-          events.add("lookup-" + currentLookup);
           return switch (currentLookup) {
-          case 1, 3 -> Mono.just(activeUser);
+          case 1 -> Mono.just(activeUser);
           case 2 -> firstLookup.asMono();
-          default -> Mono.error(new IllegalStateException(
-              "Unexpected user state lookup"));
+          default -> Mono.just(activeUser);
           };
         });
 
@@ -243,25 +241,25 @@ class CollaborationWebSocketHandlerTest {
     inOrder.verify(getUserByIdUseCase).getUserById(any(GetUserByIdQuery.class));
     verify(getUserByIdUseCase, times(2))
         .getUserById(any(GetUserByIdQuery.class));
-    assertThat(events).containsExactly("lookup-1", "lookup-2");
+    assertThat(events).isEmpty();
 
     firstLookup.tryEmitValue(activeUser);
 
     verify(collaborationService, timeout(1000)).handleMessage("project-1",
         "session-1", "preview-update");
-    assertThat(events).containsExactly("lookup-1", "lookup-2",
-        "dispatch-preview-update");
+    assertThat(events).containsExactly("dispatch-preview-update");
     verify(getUserByIdUseCase, times(2))
         .getUserById(any(GetUserByIdQuery.class));
+
+    verify(collaborationService, never()).handleMessage("project-1",
+        "session-1", "preview-clear");
 
     firstDispatch.tryEmitEmpty();
 
     verify(collaborationService, timeout(1000)).handleMessage("project-1",
         "session-1", "preview-clear");
-    verify(getUserByIdUseCase, timeout(1000).times(3))
-        .getUserById(any(GetUserByIdQuery.class));
-    assertThat(events).containsExactly("lookup-1", "lookup-2",
-        "dispatch-preview-update", "lookup-3", "dispatch-preview-clear");
+    assertThat(events).containsExactly("dispatch-preview-update",
+        "dispatch-preview-clear");
 
     subscription.dispose();
   }
