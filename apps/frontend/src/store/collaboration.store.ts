@@ -35,8 +35,24 @@ const WEBSOCKET_URL =
 const MAX_RECONNECT_ATTEMPTS = 10;
 const BASE_RECONNECT_DELAY_MS = 3000;
 const MAX_RECONNECT_DELAY_MS = 60000;
+const MAX_SCHEMA_RESYNC_ATTEMPTS = 2;
 
 export type RevisionSyncStatus = 'applied' | 'stale';
+
+export type RevisionContinuity = 'applied' | 'stale' | 'gap';
+
+export const resolveRevisionContinuity = (
+  currentRevision: number | null,
+  committedRevision: number,
+): RevisionContinuity => {
+  if (currentRevision === null) return 'applied';
+  if (committedRevision <= currentRevision) return 'stale';
+  if (committedRevision > currentRevision + 1) return 'gap';
+
+  return 'applied';
+};
+
+export type SchemaResyncHandler = () => Promise<number | null>;
 
 export type ConnectionStatus =
   | 'disconnected'
@@ -57,6 +73,10 @@ export class CollaborationStore {
   private pendingMessages: WebSocketMessage[] = [];
   connectionStatus: ConnectionStatus = 'disconnected';
   private _sessionReady = false;
+  private shouldResetOnSessionReady = false;
+  private resyncEpoch = 0;
+  private schemaResyncHandlers: Map<string, SchemaResyncHandler> = new Map();
+  private bufferedErdMutations: Map<string, ReceiveErdMutated[]> = new Map();
   private chatMessageListeners: Set<(message: ChatMessage) => void> = new Set();
   private erdMutatedListeners: Set<
     (message: ReceiveErdMutated, syncStatus: RevisionSyncStatus) => void
@@ -113,12 +133,22 @@ export class CollaborationStore {
     schemaId: string,
     committedRevision: number,
   ): RevisionSyncStatus {
-    const currentRevision = this.getSchemaRevision(schemaId);
+    const continuity = resolveRevisionContinuity(
+      this.getSchemaRevision(schemaId),
+      committedRevision,
+    );
 
-    if (currentRevision === null) return 'applied';
-    if (committedRevision <= currentRevision) return 'stale';
+    return continuity === 'stale' ? 'stale' : 'applied';
+  }
 
-    return 'applied';
+  registerSchemaResync(schemaId: string, handler: SchemaResyncHandler) {
+    this.schemaResyncHandlers.set(schemaId, handler);
+
+    return () => {
+      if (this.schemaResyncHandlers.get(schemaId) === handler) {
+        this.schemaResyncHandlers.delete(schemaId);
+      }
+    };
   }
 
   setSchemaRevision(schemaId: string, revision: number) {
@@ -162,6 +192,12 @@ export class CollaborationStore {
     this.pendingMessages = [];
     this.connectionStatus = isReconnect ? 'reconnecting' : 'connecting';
 
+    if (isReconnect) {
+      this.shouldResetOnSessionReady = true;
+      this.sessionId = null;
+      delete apiClient.defaults.headers.common['X-Session-Id'];
+    }
+
     const wsUrl = `${WEBSOCKET_URL}?projectId=${projectId}`;
     this.ws = new WebSocket(wsUrl);
 
@@ -184,6 +220,13 @@ export class CollaborationStore {
         }
 
         if (payload.type === 'SESSION_READY') {
+          const isReconnected = this.shouldResetOnSessionReady;
+          this.shouldResetOnSessionReady = false;
+
+          if (isReconnected) {
+            this.resetSyncState();
+          }
+
           runInAction(() => {
             this.sessionId = payload.sessionId;
             this.participants.clear();
@@ -200,6 +243,12 @@ export class CollaborationStore {
           }
 
           this._sessionReady = true;
+
+          if (isReconnected) {
+            this.schemaResyncHandlers.forEach((_, schemaId) =>
+              this.startSchemaResync(schemaId, []),
+            );
+          }
           return;
         }
 
@@ -265,6 +314,9 @@ export class CollaborationStore {
 
     this.reconnectAttempts = 0;
     this._sessionReady = false;
+    this.shouldResetOnSessionReady = false;
+    this.resyncEpoch++;
+    this.bufferedErdMutations.clear();
     this.pendingMessages = [];
     this.connectionStatus = 'disconnected';
     delete apiClient.defaults.headers.common['X-Session-Id'];
@@ -473,21 +525,119 @@ export class CollaborationStore {
   }
 
   private handleErdMutatedMessage(message: ReceiveErdMutated) {
-    const syncStatus = this.getRevisionSyncStatus(
-      message.schemaId,
+    const { schemaId } = message;
+    const bufferedMessages = this.bufferedErdMutations.get(schemaId);
+
+    if (bufferedMessages) {
+      bufferedMessages.push(message);
+      return;
+    }
+
+    const continuity = resolveRevisionContinuity(
+      this.getSchemaRevision(schemaId),
       message.operation.committedRevision,
     );
 
-    if (syncStatus === 'stale') return;
+    if (continuity === 'stale') return;
+    if (continuity === 'gap' && this.startSchemaResync(schemaId, [message])) {
+      return;
+    }
 
-    this.setSchemaRevision(
-      message.schemaId,
-      message.operation.committedRevision,
-    );
+    this.setSchemaRevision(schemaId, message.operation.committedRevision);
     operationHistoryStore.handleErdMutated(message);
     this.erdMutatedListeners.forEach((listener) =>
-      listener(message, syncStatus),
+      listener(message, 'applied'),
     );
+  }
+
+  private resetSyncState() {
+    this.resyncEpoch++;
+    this.bufferedErdMutations.clear();
+    runInAction(() => {
+      this.cursors.clear();
+      this.schemaRevisions.clear();
+      this.activeChatMessages.clear();
+      operationHistoryStore.clearAll();
+    });
+  }
+
+  private startSchemaResync(
+    schemaId: string,
+    initialMessages: ReceiveErdMutated[],
+  ) {
+    const handler = this.schemaResyncHandlers.get(schemaId);
+
+    if (!handler) return false;
+
+    const bufferedMessages = this.bufferedErdMutations.get(schemaId);
+
+    if (bufferedMessages) {
+      bufferedMessages.push(...initialMessages);
+      return true;
+    }
+
+    this.bufferedErdMutations.set(schemaId, [...initialMessages]);
+    this.runSchemaResync(schemaId, handler, this.resyncEpoch).catch((error) =>
+      reportUnexpectedError(error, {
+        context: '[WebSocket] Failed to apply resynced schema events.',
+      }),
+    );
+
+    return true;
+  }
+
+  private async runSchemaResync(
+    schemaId: string,
+    handler: SchemaResyncHandler,
+    epoch: number,
+  ) {
+    let snapshotRevision: number | null = null;
+
+    for (let attempt = 1; attempt <= MAX_SCHEMA_RESYNC_ATTEMPTS; attempt++) {
+      try {
+        snapshotRevision = await handler();
+      } catch (error) {
+        reportUnexpectedError(error, {
+          context: '[WebSocket] Failed to resync schema snapshots.',
+        });
+        snapshotRevision = null;
+      }
+
+      if (epoch !== this.resyncEpoch) return;
+
+      const knownRevision = this.getSchemaRevision(schemaId);
+      const isSnapshotOutdated =
+        snapshotRevision !== null &&
+        knownRevision !== null &&
+        knownRevision > snapshotRevision;
+
+      if (!isSnapshotOutdated) break;
+    }
+
+    this.completeSchemaResync(schemaId, snapshotRevision);
+  }
+
+  private completeSchemaResync(
+    schemaId: string,
+    snapshotRevision: number | null,
+  ) {
+    const bufferedMessages = this.bufferedErdMutations.get(schemaId) ?? [];
+    this.bufferedErdMutations.delete(schemaId);
+
+    runInAction(() => {
+      if (snapshotRevision === null) {
+        this.schemaRevisions.delete(schemaId);
+      } else {
+        this.schemaRevisions.set(schemaId, snapshotRevision);
+      }
+    });
+
+    bufferedMessages
+      .sort(
+        (left, right) =>
+          left.operation.committedRevision - right.operation.committedRevision,
+      )
+      .forEach((message) => this.handleErdMutatedMessage(message));
   }
 
   private handleChatMessage(message: ReceiveChat) {
