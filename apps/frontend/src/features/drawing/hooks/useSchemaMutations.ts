@@ -17,10 +17,11 @@ export const useCreateSchema = (projectId: string) => {
     mutationKey: erdKeys.createSchemaMutation(projectId),
     mutationFn: (data: CreateSchemaRequest) => createSchema(data),
     onSuccess: (result) => {
-      const syncStatus = syncCommittedRevision(result.data.id, result);
+      syncCommittedRevision(result.data.id, result);
 
-      if (syncStatus === 'stale') return;
-
+      // Always sync the list even when stale: a new schema is never the
+      // selected one, so no websocket listener will refresh it, and an empty
+      // list would leave SelectedSchemaProvider stuck on loading.
       queryClient.setQueryData<SchemaResponse[]>(
         erdKeys.schemas(projectId),
         (schemas) => {
