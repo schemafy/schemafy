@@ -85,22 +85,22 @@ export class OperationHistoryStore {
 
     const existing = this.operationsByClientId.get(clientOperationId);
 
-    if (existing?.status === 'undoable') return;
+    if (!existing || existing.status === 'undoable') return;
 
     this.clearRedoStack(schemaId);
 
     const next: LocalOperationMetadata = {
       clientOperationId,
       schemaId,
-      baseSchemaRevision: existing?.baseSchemaRevision ?? null,
+      baseSchemaRevision: existing.baseSchemaRevision,
       opId: operation.opId,
       committedRevision: operation.committedRevision,
       derivationKind: operation.derivationKind,
       status: 'undoable',
       affectedTableIds,
       failureMessage: null,
-      createdAt: existing?.createdAt ?? Date.now(),
-      committedAt: existing?.committedAt ?? Date.now(),
+      createdAt: existing.createdAt,
+      committedAt: existing.committedAt ?? Date.now(),
     };
 
     this.operationsByClientId.set(clientOperationId, next);
