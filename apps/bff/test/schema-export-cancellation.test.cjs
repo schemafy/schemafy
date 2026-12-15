@@ -17,6 +17,29 @@ const {
   BackendClientService,
 } = require('../dist/common/backend-client/backend-client.service');
 
+test('export keeps schema IDs within one backend URL path segment', async () => {
+  const requestedUrls = [];
+  const backendClient = {
+    client: {
+      get: async (url) => {
+        requestedUrls.push(url);
+        return { data: {} };
+      },
+    },
+    getAuthConfig: () => ({}),
+  };
+  const service = new SchemaService(backendClient);
+  const signal = new AbortController().signal;
+
+  await service.exportSchemaDdl('../users?x=', 'mysql', 'Bearer test', signal);
+  await service.exportSchemaMermaid('../users?x=', 'Bearer test', signal);
+
+  assert.deepEqual(requestedUrls, [
+    '/api/v1.0/schemas/..%2Fusers%3Fx%3D/exports/ddl',
+    '/api/v1.0/schemas/..%2Fusers%3Fx%3D/exports/mermaid',
+  ]);
+});
+
 test('export proxies responses and closes the backend request when the client disconnects', async (t) => {
   let backendRequest;
   let requestReceived;

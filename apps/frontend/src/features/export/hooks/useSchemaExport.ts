@@ -19,7 +19,10 @@ export type SchemaExportState =
 export const useSchemaExport = () => {
   const [request, setRequest] = useState<SchemaExportRequest | null>(null);
   const controllerRef = useRef<AbortController | null>(null);
-  const exportMutation = useMutation({ mutationFn: exportSchema });
+  const exportMutation = useMutation({
+    mutationFn: exportSchema,
+    networkMode: 'always',
+  });
 
   useEffect(
     () => () => {

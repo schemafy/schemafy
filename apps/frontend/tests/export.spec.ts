@@ -573,6 +573,9 @@ test('키보드로 Mermaid를 선택하고 내보낸다', async ({ page }) => {
   ).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('dialog')).toContainText(MERMAID_CODE);
+  await expect(
+    page.getByRole('region', { name: 'Export preview' }),
+  ).toHaveAttribute('tabindex', '0');
   expect(new URL(requestedUrl).pathname.endsWith('/exports/mermaid')).toBe(
     true,
   );
@@ -581,6 +584,33 @@ test('키보드로 Mermaid를 선택하고 내보낸다', async ({ page }) => {
   await expect(
     page.getByRole('button', { name: 'Export', exact: true }),
   ).toBeFocused();
+});
+
+test('오프라인에서는 대기하지 않고 오류와 재시도를 표시한다', async ({
+  context,
+  page,
+}) => {
+  await openCanvas(page, (route) => route.abort('internetdisconnected'));
+  const offlineEvent = page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        window.addEventListener('offline', () => resolve(), { once: true });
+      }),
+  );
+
+  await context.setOffline(true);
+  await offlineEvent;
+
+  try {
+    const exportAction = await openExportMenu(page);
+    await exportAction.click();
+
+    const dialog = page.getByRole('dialog');
+    await expect(dialog).toContainText('Network error. Please try again.');
+    await expect(dialog.getByRole('button', { name: 'Retry' })).toBeVisible();
+  } finally {
+    await context.setOffline(false);
+  }
 });
 
 test('빈 스키마 이름은 기본 파일명으로 다운로드한다', async ({ page }) => {

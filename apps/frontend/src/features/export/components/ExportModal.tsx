@@ -84,7 +84,12 @@ const ExportResult = ({ request, result }: ExportResultProps) => {
           </Button>
         </div>
       </div>
-      <div className="schemafy-scrollbar min-h-0 flex-1 overflow-auto rounded-xl border border-schemafy-glass-border bg-schemafy-bg p-4">
+      <div
+        role="region"
+        aria-label="Export preview"
+        tabIndex={0}
+        className="schemafy-focus-ring schemafy-scrollbar min-h-0 flex-1 overflow-auto rounded-xl border border-schemafy-glass-border bg-schemafy-bg p-4"
+      >
         <pre className="min-w-max whitespace-pre font-mono text-sm text-schemafy-text">
           {code}
         </pre>

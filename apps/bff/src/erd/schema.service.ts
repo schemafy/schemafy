@@ -74,9 +74,10 @@ export class SchemaService {
     authHeader: string,
     signal: AbortSignal,
   ): Promise<SchemaDdlExportResponse> {
+    const encodedSchemaId = encodeURIComponent(schemaId);
     const response =
       await this.backendClient.client.get<SchemaDdlExportResponse>(
-        `/api/v1.0/schemas/${schemaId}/exports/ddl`,
+        `/api/v1.0/schemas/${encodedSchemaId}/exports/ddl`,
         {
           ...this.backendClient.getAuthConfig(authHeader),
           params: { targetDbVendor },
@@ -92,9 +93,10 @@ export class SchemaService {
     authHeader: string,
     signal: AbortSignal,
   ): Promise<SchemaMermaidExportResponse> {
+    const encodedSchemaId = encodeURIComponent(schemaId);
     const response =
       await this.backendClient.client.get<SchemaMermaidExportResponse>(
-        `/api/v1.0/schemas/${schemaId}/exports/mermaid`,
+        `/api/v1.0/schemas/${encodedSchemaId}/exports/mermaid`,
         {
           ...this.backendClient.getAuthConfig(authHeader),
           timeout: SCHEMA_EXPORT_TIMEOUT_MS,
