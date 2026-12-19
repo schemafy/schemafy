@@ -9,7 +9,11 @@ import {
   type ReactNode,
 } from 'react';
 import { TriangleAlert, RotateCcw } from 'lucide-react';
-import { QueryErrorResetBoundary, useQueryClient } from '@tanstack/react-query';
+import {
+  QueryErrorResetBoundary,
+  useIsMutating,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { ErrorBoundary, LoadingState } from '@/components';
 import { SelectedSchemaContext } from './useSelectedSchema';
 import { useSchemas } from '../hooks/useSchemas';
@@ -92,6 +96,11 @@ export const SelectedSchemaProvider = ({
     isPending: isCreateSchemaPending,
     reset: resetCreateSchema,
   } = useCreateSchema(projectId);
+  // A previous provider instance may still own an in-flight create; subscribe
+  // so the empty list is re-evaluated once it settles.
+  const creatingSchemaCount = useIsMutating({
+    mutationKey: erdKeys.createSchemaMutation(projectId),
+  });
 
   const setSelectedSchemaId = useCallback(
     (schemaId: string | null) => {
@@ -159,13 +168,14 @@ export const SelectedSchemaProvider = ({
       return;
     }
 
-    if (isCreateSchemaIdle) {
+    if (isCreateSchemaIdle && creatingSchemaCount === 0) {
       createInitialSchema();
     }
   }, [
     needsInitialSchema,
     isCreateSchemaIdle,
     isCreateSchemaPending,
+    creatingSchemaCount,
     resetCreateSchema,
     createInitialSchema,
   ]);
