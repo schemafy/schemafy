@@ -4,6 +4,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
@@ -55,7 +57,9 @@ import reactor.test.StepVerifier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.verify;
 
 @Testcontainers
 @ActiveProfiles("test")
@@ -131,48 +135,52 @@ class WithdrawUserConcurrencyIntegrationTest extends ProjectHttpTestSupport {
     addWorkspaceMember(workspace.getId(), member.id(), WorkspaceRole.MEMBER);
 
     CountDownLatch bothRequestsReachedWorkspaceLock = new CountDownLatch(2);
-    CountDownLatch releaseWorkspaceLocks = new CountDownLatch(1);
-    doAnswer(invocation -> {
+    CompletableFuture<Void> releaseWorkspaceLocks = new CompletableFuture<>();
+    doAnswer(invocation -> Mono.defer(() -> {
       bothRequestsReachedWorkspaceLock.countDown();
-      if (!releaseWorkspaceLocks.await(10, TimeUnit.SECONDS)) {
-        throw new IllegalStateException("Timed out waiting to release lock barrier");
-      }
-      return invocation.callRealMethod();
-    }).when(workspacePort).findByIdAndNotDeletedForUpdate(eq(workspace.getId()));
+      return Mono.fromFuture(releaseWorkspaceLocks)
+          .then(Mono.defer(() -> callRealMonoMethod(invocation)));
+    })).when(workspacePort).findByIdAndNotDeletedForUpdate(eq(workspace.getId()));
 
-    CompletableFuture<Throwable> firstWithdrawal = CompletableFuture.supplyAsync(
-        () -> withdraw(firstAdmin.id()));
-    CompletableFuture<Throwable> secondWithdrawal = CompletableFuture.supplyAsync(
-        () -> withdraw(secondAdmin.id()));
-
+    ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
-      assertThat(bothRequestsReachedWorkspaceLock.await(10, TimeUnit.SECONDS))
-          .as("both requests collected their candidate scopes before locking")
+      CompletableFuture<Throwable> firstWithdrawal = CompletableFuture.supplyAsync(
+          () -> withdraw(firstAdmin.id()), executor);
+      CompletableFuture<Throwable> secondWithdrawal = CompletableFuture.supplyAsync(
+          () -> withdraw(secondAdmin.id()), executor);
+
+      try {
+        assertThat(bothRequestsReachedWorkspaceLock.await(10, TimeUnit.SECONDS))
+            .as("both requests collected their candidate scopes before locking")
+            .isTrue();
+      } finally {
+        releaseWorkspaceLocks.complete(null);
+      }
+
+      List<Throwable> outcomes = CompletableFuture.allOf(firstWithdrawal,
+          secondWithdrawal)
+          .thenApply(ignored -> Stream.of(firstWithdrawal.join(),
+              secondWithdrawal.join()).toList())
+          .get(20, TimeUnit.SECONDS);
+      List<Throwable> failures = outcomes.stream()
+          .filter(error -> error != null)
+          .toList();
+
+      assertThat(outcomes.stream().filter(error -> error == null)).hasSize(1);
+      assertThat(failures).hasSize(1);
+      assertThat(DomainException.hasErrorCode(
+          UserErrorCode.WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE).test(failures.getFirst()))
           .isTrue();
+      assertThat(workspaceMemberRepository.countByWorkspaceIdAndRoleAndDeletedAtIsNull(
+          workspace.getId(), WorkspaceRole.ADMIN.name()).block()).isEqualTo(1L);
+      assertThat(Stream.of(firstAdmin, secondAdmin)
+          .map(user -> findUserByIdPort.findUserById(user.id()).block().status())
+          .filter(status -> status == UserStatus.INACTIVE))
+          .hasSize(1);
     } finally {
-      releaseWorkspaceLocks.countDown();
+      releaseWorkspaceLocks.complete(null);
+      executor.shutdownNow();
     }
-
-    List<Throwable> outcomes = CompletableFuture.allOf(firstWithdrawal,
-        secondWithdrawal)
-        .thenApply(ignored -> Stream.of(firstWithdrawal.join(),
-            secondWithdrawal.join()).toList())
-        .get(20, TimeUnit.SECONDS);
-    List<Throwable> failures = outcomes.stream()
-        .filter(error -> error != null)
-        .toList();
-
-    assertThat(outcomes.stream().filter(error -> error == null)).hasSize(1);
-    assertThat(failures).hasSize(1);
-    assertThat(DomainException.hasErrorCode(
-        UserErrorCode.WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE).test(failures.getFirst()))
-        .isTrue();
-    assertThat(workspaceMemberRepository.countByWorkspaceIdAndRoleAndDeletedAtIsNull(
-        workspace.getId(), WorkspaceRole.ADMIN.name()).block()).isEqualTo(1L);
-    assertThat(Stream.of(firstAdmin, secondAdmin)
-        .map(user -> findUserByIdPort.findUserById(user.id()).block().status())
-        .filter(status -> status == UserStatus.INACTIVE))
-        .hasSize(1);
   }
 
   @Test
@@ -256,18 +264,19 @@ class WithdrawUserConcurrencyIntegrationTest extends ProjectHttpTestSupport {
         releaseFirstScope))
         .when(workspacePort).findByUserId(eq(user.id()));
 
-    CompletableFuture<Throwable> withdrawal = CompletableFuture.supplyAsync(
-        () -> withdraw(user.id()));
-    awaitLatch(firstScopeReady);
-
-    CompletableFuture<Void> addMembership = CompletableFuture.runAsync(() -> addWorkspaceMemberUseCase
-        .addWorkspaceMember(new AddWorkspaceMemberCommand(
-            newWorkspace.getId(),
-            user.email(),
-            WorkspaceRole.MEMBER,
-            newWorkspaceAdmin.id()))
-        .block(Duration.ofSeconds(15)));
+    ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
+      CompletableFuture<Throwable> withdrawal = CompletableFuture.supplyAsync(
+          () -> withdraw(user.id()), executor);
+      awaitLatch(firstScopeReady);
+
+      CompletableFuture<Void> addMembership = CompletableFuture.runAsync(() -> addWorkspaceMemberUseCase
+          .addWorkspaceMember(new AddWorkspaceMemberCommand(
+              newWorkspace.getId(),
+              user.email(),
+              WorkspaceRole.MEMBER,
+              newWorkspaceAdmin.id()))
+          .block(Duration.ofSeconds(15)), executor);
       addMembership.get(20, TimeUnit.SECONDS);
       releaseFirstScope.complete(null);
 
@@ -275,6 +284,7 @@ class WithdrawUserConcurrencyIntegrationTest extends ProjectHttpTestSupport {
       assertInactiveWithoutActiveRelations(user, newWorkspace, newProject);
     } finally {
       releaseFirstScope.complete(null);
+      executor.shutdownNow();
     }
   }
 
@@ -315,19 +325,21 @@ class WithdrawUserConcurrencyIntegrationTest extends ProjectHttpTestSupport {
         .when(projectPort)
         .findByUserIdAndWorkspaceMembershipOrProjectMembershipAndNotDeleted(eq(user.id()));
 
-    CompletableFuture<Throwable> withdrawal = CompletableFuture.supplyAsync(
-        () -> withdraw(user.id()));
-    awaitLatch(firstScopeReady);
-
-    CompletableFuture<Void> acceptMembership = CompletableFuture.runAsync(() -> acceptProjectInvitationUseCase
-        .acceptProjectInvitation(
-            new AcceptProjectInvitationCommand(invitation.getId(), user.id()))
-        .block(Duration.ofSeconds(15)));
+    ExecutorService executor = Executors.newFixedThreadPool(2);
     try {
+      CompletableFuture<Throwable> withdrawal = CompletableFuture.supplyAsync(
+          () -> withdraw(user.id()), executor);
+      awaitLatch(firstScopeReady);
+
+      CompletableFuture<Void> acceptMembership = CompletableFuture.runAsync(() -> acceptProjectInvitationUseCase
+          .acceptProjectInvitation(
+              new AcceptProjectInvitationCommand(invitation.getId(), user.id()))
+          .block(Duration.ofSeconds(15)), executor);
       acceptMembership.get(20, TimeUnit.SECONDS);
       releaseFirstScope.complete(null);
 
       assertThat(withdrawal.get(20, TimeUnit.SECONDS)).isNull();
+      verify(projectPort, atLeastOnce()).lockByIdAndNotDeletedForUpdate(projectOnly.getId());
       assertThat(projectRepository.findByIdAndDeletedAtIsNull(projectOnly.getId()).block())
           .isNotNull();
       assertThat(projectMemberRepository.findByProjectIdAndUserIdAndDeletedAtIsNull(
@@ -336,6 +348,7 @@ class WithdrawUserConcurrencyIntegrationTest extends ProjectHttpTestSupport {
           .isEqualTo(UserStatus.INACTIVE);
     } finally {
       releaseFirstScope.complete(null);
+      executor.shutdownNow();
     }
   }
 
@@ -388,6 +401,16 @@ class WithdrawUserConcurrencyIntegrationTest extends ProjectHttpTestSupport {
       return (Flux<T>) invocation.callRealMethod();
     } catch (Throwable error) {
       throw new AssertionError("Real scope query failed", error);
+    }
+  }
+
+  @SuppressWarnings("unchecked")
+  private <T> Mono<T> callRealMonoMethod(
+      InvocationOnMock invocation) {
+    try {
+      return (Mono<T>) invocation.callRealMethod();
+    } catch (Throwable error) {
+      throw new AssertionError("Real lock query failed", error);
     }
   }
 
