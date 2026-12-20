@@ -30,12 +30,17 @@ export const useSettingsForm = () => {
     try {
       await deleteAccount();
       clearAuthSession();
-      await navigate({ to: '/signin', search: { oauthError: null } });
+      await navigate({
+        to: '/signin',
+        replace: true,
+        search: { oauthError: null },
+      });
     } catch (error) {
       reportUnexpectedError(error, {
         context: 'Unexpected account deletion failure.',
         userMessage: 'Failed to delete account. Please try again.',
       });
+      throw error;
     }
   };
 

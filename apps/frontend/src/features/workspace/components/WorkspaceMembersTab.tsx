@@ -242,7 +242,10 @@ export const WorkspaceMembersTab = ({
         title="Remove Member"
         description={`Would you like to remove ${removeTarget?.userName}(${removeTarget?.userEmail}) from the workspace?`}
         confirmLabel="Remove"
-        onConfirm={() => removeTarget && removeMember(removeTarget.userId)}
+        onConfirm={async () => {
+          if (!removeTarget) return;
+          await removeMember(removeTarget.userId);
+        }}
       />
     </div>
   );
