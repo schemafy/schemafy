@@ -12,6 +12,7 @@ import { useCreateTableWithExtra, useDeleteTable } from './useTableMutations';
 import type { TableSnapshotResponse } from '../api';
 import { useLatest } from './useLatest';
 import { useTableDrag } from './useTableDrag';
+import type { CanvasMoveQueue } from '../utils/canvasMoveQueue';
 import { previewStore } from '@/store/preview.store';
 import type { PreviewEntry, TablePositionPreviewEntry } from '@/store';
 
@@ -60,7 +61,10 @@ const getTablePositionPreviewMap = (schemaId: string) => {
   return previewPositions;
 };
 
-export const useTables = (canEditProject: boolean) => {
+export const useTables = (
+  canEditProject: boolean,
+  moveQueue: CanvasMoveQueue,
+) => {
   const { selectedSchemaId } = useSelectedSchema();
   const { data: schemaSnapshots } = useSchemaSnapshots(selectedSchemaId);
   const snapshotsData = schemaSnapshots.snapshots;
@@ -112,7 +116,7 @@ export const useTables = (canEditProject: boolean) => {
     },
     [selectedSchemaId, snapshotsRef],
   );
-  const tableDrag = useTableDrag(selectedSchemaId, restorePosition);
+  const tableDrag = useTableDrag(selectedSchemaId, moveQueue, restorePosition);
 
   useEffect(() => {
     const previousSnapshots = previousSnapshotsRef.current;
