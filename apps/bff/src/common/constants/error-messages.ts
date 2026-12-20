@@ -84,13 +84,13 @@ const ErrorMessages: Record<string, ErrorInfo> = {
   USER_LOGIN_FAILED: {
     category: ErrorCategory.USER_FEEDBACK,
   },
-  WITHDRAWAL_CONCURRENTLY_CHANGED: {
+  USER_WITHDRAWAL_CONCURRENTLY_CHANGED: {
     category: ErrorCategory.USER_FEEDBACK,
   },
-  WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE: {
+  USER_WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE: {
     category: ErrorCategory.USER_FEEDBACK,
   },
-  WITHDRAWAL_TIMEOUT: {
+  USER_WITHDRAWAL_TIMEOUT: {
     category: ErrorCategory.USER_FEEDBACK,
   },
 

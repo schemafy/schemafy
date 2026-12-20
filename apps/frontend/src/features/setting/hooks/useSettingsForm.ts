@@ -1,10 +1,15 @@
 import { useContext, useState } from 'react';
+import { useNavigate } from '@tanstack/react-router';
 
+import { deleteAccount } from '@/features/auth/api';
+import { clearAuthSession } from '@/features/auth/lib/auth-session';
+import { reportUnexpectedError } from '@/lib';
 import { ThemeProviderContext, type Theme } from '@/lib/config';
 import { authStore } from '@/store/auth.store';
 
 export const useSettingsForm = () => {
   const { theme, setTheme } = useContext(ThemeProviderContext);
+  const navigate = useNavigate();
   const user = authStore.user;
 
   const [name, setName] = useState(user?.name ?? '');
@@ -21,7 +26,18 @@ export const useSettingsForm = () => {
     setIsDeleteDialogOpen(true);
   };
 
-  const confirmDeleteAccount = () => {};
+  const confirmDeleteAccount = async () => {
+    try {
+      await deleteAccount();
+      clearAuthSession();
+      await navigate({ to: '/signin', search: { oauthError: null } });
+    } catch (error) {
+      reportUnexpectedError(error, {
+        context: 'Unexpected account deletion failure.',
+        userMessage: 'Failed to delete account. Please try again.',
+      });
+    }
+  };
 
   return {
     theme,
