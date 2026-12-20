@@ -8,13 +8,16 @@ import { erdKeys } from './query-keys';
 import { collaborationStore } from '@/store/collaboration.store';
 import { reportUnexpectedError } from '@/lib';
 
-export const useErdCache = (schemaId: string) => {
+type RefreshOptions = { mode?: 'default' | 'recovery' };
+
+export const useUpdateAffectedTables = () => {
   const queryClient = useQueryClient();
 
-  const updateAffectedTables = useCallback(
+  return useCallback(
     async (
+      schemaId: string,
       affectedTableIds: string[],
-      options?: { mode?: 'default' | 'recovery' },
+      options?: RefreshOptions,
     ) => {
       if (affectedTableIds.length === 0) return;
       const isRecovery = options?.mode === 'recovery';
@@ -62,7 +65,17 @@ export const useErdCache = (schemaId: string) => {
         });
       }
     },
-    [schemaId, queryClient],
+    [queryClient],
+  );
+};
+
+export const useErdCache = (schemaId: string) => {
+  const queryClient = useQueryClient();
+  const updateTables = useUpdateAffectedTables();
+  const updateAffectedTables = useCallback(
+    (tableIds: string[], options?: RefreshOptions) =>
+      updateTables(schemaId, tableIds, options),
+    [schemaId, updateTables],
   );
 
   const removeAndUpdate = useCallback(

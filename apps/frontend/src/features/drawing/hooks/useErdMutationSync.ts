@@ -58,6 +58,7 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
       unsubscribe();
       if (timerRef.current !== null) {
         clearTimeout(timerRef.current);
+        flush();
       }
     };
   }, [schemaId, projectId, updateAffectedTables, queryClient]);

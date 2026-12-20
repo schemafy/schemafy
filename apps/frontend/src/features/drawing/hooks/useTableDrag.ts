@@ -10,7 +10,7 @@ import { collaborationStore as collaboration } from '@/store/collaboration.store
 import type { Point } from '../types';
 import type { CanvasDrag, CanvasMoveQueue } from '../utils/canvasMoveQueue';
 import { useChangeTableExtra } from './useTableMutations';
-import { useErdCache } from './useErdCache';
+import { useUpdateAffectedTables } from './useErdCache';
 
 const TARGET = 'TABLE_POSITION';
 const RELEASE_TIMEOUT_MS = 1_000;
@@ -19,7 +19,9 @@ const RENEW_INTERVAL_MS = 4_000;
 const PREVIEW_INTERVAL_MS = 50;
 
 type TableDrag = CanvasDrag & {
+  schemaId: string;
   tableId: string;
+  lastDrop?: Point;
   position: Point;
   dragging: boolean;
   ownerSessionId?: string;
@@ -31,44 +33,59 @@ type TableDrag = CanvasDrag & {
 export const useTableDrag = (
   schemaId: string,
   moveQueue: CanvasMoveQueue,
-  restorePosition: (tableId: string) => void,
+  restorePosition: (schemaId: string, tableId: string) => void,
 ) => {
-  const { mutateAsync: save } = useChangeTableExtra(schemaId);
-  const { updateAffectedTables } = useErdCache(schemaId);
+  const { mutateAsync: save } = useChangeTableExtra();
+  const updateAffectedTables = useUpdateAffectedTables();
 
   const controller = useMemo(
     () =>
       createTableDragController(
-        schemaId,
         moveQueue,
-        (tableId, position) => save({ tableId, data: { extra: { position } } }),
-        (tableId) => {
-          restorePosition(tableId);
-          return updateAffectedTables([tableId], { mode: 'recovery' });
+        ({ schemaId, tableId }, position) =>
+          save({ schemaId, tableId, data: { extra: { position } } }),
+        ({ schemaId, tableId }) => {
+          restorePosition(schemaId, tableId);
+          return updateAffectedTables(schemaId, [tableId], {
+            mode: 'recovery',
+          });
         },
       ),
-    [schemaId, moveQueue, save, restorePosition, updateAffectedTables],
+    [moveQueue, save, restorePosition, updateAffectedTables],
   );
 
   useEffect(() => controller.subscribe(), [controller]);
-  return controller.handlers;
+  useEffect(() => {
+    controller.cancelUnfinishedDrags(schemaId);
+  }, [controller, schemaId]);
+
+  return useMemo(
+    () => ({
+      ...controller.handlers,
+      start: (tableId: string, position: Point) =>
+        controller.start(schemaId, tableId, position),
+    }),
+    [controller, schemaId],
+  );
 };
 
 function createTableDragController(
-  schemaId: string,
   moveQueue: CanvasMoveQueue,
-  save: (tableId: string, position: Point) => Promise<unknown>,
-  recover: (tableId: string) => Promise<void>,
+  save: (drag: TableDrag, position: Point) => Promise<unknown>,
+  recover: (drag: TableDrag) => Promise<void>,
 ) {
   const active = observable.map<string, TableDrag>(undefined, { deep: false });
   const recovering = observable.set<TableDrag>([], { deep: false });
   const pendingReleases = new Map<string, number>();
 
-  function sendLock(action: CanvasEditLockAction, tableId: string) {
+  function sendLock(
+    action: CanvasEditLockAction,
+    { schemaId, tableId }: TableDrag,
+  ) {
     return collaboration.sendCanvasEditLock(action, TARGET, schemaId, tableId);
   }
 
-  function start(tableId: string, position: Point) {
+  function start(schemaId: string, tableId: string, position: Point) {
     const current = active.get(tableId);
     if (current) {
       current.dragging = true;
@@ -76,6 +93,7 @@ function createTableDragController(
       return;
     }
     const drag: TableDrag = {
+      schemaId,
       tableId,
       position,
       dragging: true,
@@ -86,8 +104,7 @@ function createTableDragController(
   }
 
   function acquire(drag: TableDrag) {
-    const { tableId } = drag;
-    if (!sendLock('ACQUIRE', tableId)) {
+    if (!sendLock('ACQUIRE', drag)) {
       fallback(drag);
       return;
     }
@@ -110,6 +127,7 @@ function createTableDragController(
     const drag = active.get(tableId);
     if (!drag?.dragging) return;
     const finalPosition = { ...position };
+    drag.lastDrop = finalPosition;
     drag.position = finalPosition;
     drag.dragging = false;
     preview(drag);
@@ -120,7 +138,7 @@ function createTableDragController(
     if (drag.lock !== 'held') return;
     drag.lastPreview = Date.now();
     collaboration.sendTablePositionPreview(
-      schemaId,
+      drag.schemaId,
       drag.tableId,
       drag.position,
     );
@@ -128,7 +146,7 @@ function createTableDragController(
 
   async function saveMove(drag: TableDrag, position: Point) {
     try {
-      await save(drag.tableId, position);
+      await save(drag, position);
     } catch {
       if (active.get(drag.tableId) === drag) cancel(drag);
       return;
@@ -150,7 +168,7 @@ function createTableDragController(
   async function recoverPosition(drag: TableDrag) {
     runInAction(() => recovering.add(drag));
     try {
-      await recover(drag.tableId);
+      await recover(drag);
     } finally {
       runInAction(() => recovering.delete(drag));
     }
@@ -162,12 +180,12 @@ function createTableDragController(
     runInAction(() => active.delete(drag.tableId));
     if (drag.ownerSessionId !== collaboration.sessionId) return;
     if (drag.lastPreview !== undefined) {
-      collaboration.sendTablePositionPreview(schemaId, drag.tableId, null);
+      collaboration.sendTablePositionPreview(drag.schemaId, drag.tableId, null);
     }
-    requestRelease(drag.tableId);
+    requestRelease(drag.tableId, drag.schemaId);
   }
 
-  function requestRelease(tableId: string, lockSchemaId = schemaId) {
+  function requestRelease(tableId: string, lockSchemaId: string) {
     if (pendingReleases.has(tableId)) return;
     const sent = collaboration.sendCanvasEditLock(
       'RELEASE',
@@ -213,7 +231,7 @@ function createTableDragController(
     window.clearTimeout(drag.timeout);
     drag.lock = 'held';
     drag.renewal = window.setInterval(() => {
-      if (!sendLock('RENEW', drag.tableId)) fallback(drag);
+      if (!sendLock('RENEW', drag)) fallback(drag);
     }, RENEW_INTERVAL_MS);
     preview(drag);
     void moveQueue.flush();
@@ -252,6 +270,20 @@ function createTableDragController(
     toast.error(getErrorMessage(code).message);
   }
 
+  function cancelUnfinishedDrags(selectedSchemaId: string) {
+    active.forEach((drag) => {
+      if (!drag.dragging || drag.schemaId === selectedSchemaId) return;
+      const saving = moveQueue.isSaving(drag) || moveQueue.hasPending(drag);
+      if (!saving || !drag.lastDrop) {
+        release(drag);
+        return;
+      }
+      drag.dragging = false;
+      drag.position = drag.lastDrop;
+      preview(drag);
+    });
+  }
+
   function subscribe() {
     const unsubscribe = collaboration.onCanvasEditLockResult(handleLockResult);
     const stopWatching = reaction(
@@ -271,8 +303,9 @@ function createTableDragController(
 
   return {
     subscribe,
+    cancelUnfinishedDrags,
+    start,
     handlers: {
-      start,
       move,
       stop,
       hasActiveMoves: () => active.size > 0 || recovering.size > 0,

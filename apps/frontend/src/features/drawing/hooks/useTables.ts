@@ -98,12 +98,12 @@ export const useTables = (
   );
 
   const restorePosition = useCallback(
-    (tableId: string) => {
+    (schemaId: string, tableId: string) => {
+      if (schemaId !== previousSchemaIdRef.current) return;
       const snapshot = snapshotsRef.current[tableId];
       if (!snapshot) return;
 
-      const previewPosition =
-        getTablePositionPreviewMap(selectedSchemaId).get(tableId);
+      const previewPosition = getTablePositionPreviewMap(schemaId).get(tableId);
       const savedPosition = parseTableExtra(snapshot.table.extra).position;
       const defaultPosition = { x: 0, y: 0 };
 
@@ -114,7 +114,7 @@ export const useTables = (
         ),
       );
     },
-    [selectedSchemaId, snapshotsRef],
+    [snapshotsRef],
   );
   const tableDrag = useTableDrag(selectedSchemaId, moveQueue, restorePosition);
 

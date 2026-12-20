@@ -12,7 +12,8 @@ import type {
   ChangeTableMetaRequest,
   ChangeTableExtraRequest,
 } from '../api';
-import { useErdCache } from './useErdCache';
+import { syncCommittedRevision } from '../api/mutation-request';
+import { useErdCache, useUpdateAffectedTables } from './useErdCache';
 
 export const useCreateTableWithExtra = (schemaId: string) => {
   const { syncAffectedTables } = useErdCache(schemaId);
@@ -59,17 +60,22 @@ export const useChangeTableMeta = (schemaId: string) => {
   });
 };
 
-export const useChangeTableExtra = (schemaId: string) => {
-  const { syncAffectedTables } = useErdCache(schemaId);
+export const useChangeTableExtra = () => {
+  const updateAffectedTables = useUpdateAffectedTables();
   return useMutation({
     mutationFn: ({
+      schemaId,
       tableId,
       data,
     }: {
+      schemaId: string;
       tableId: string;
       data: ChangeTableExtraRequest;
     }) => changeTableExtra(tableId, data, schemaId),
-    onSuccess: syncAffectedTables,
+    onSuccess: (result, { schemaId }) => {
+      syncCommittedRevision(schemaId, result);
+      return updateAffectedTables(schemaId, result.affectedTableIds);
+    },
   });
 };
 
