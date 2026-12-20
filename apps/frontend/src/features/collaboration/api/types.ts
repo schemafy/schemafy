@@ -21,6 +21,35 @@ export type PostChat = {
 
 export type PreviewAction = 'UPDATE' | 'CLEAR';
 
+export type CanvasEditLockAction = 'ACQUIRE' | 'RENEW' | 'RELEASE';
+export type CanvasEditLockTarget =
+  | 'TABLE_POSITION'
+  | 'RELATIONSHIP_CONTROL_POINTS';
+export type CanvasEditLockState =
+  | 'ACQUIRED'
+  | 'RENEWED'
+  | 'RELEASED'
+  | 'REJECTED'
+  | 'UNAVAILABLE';
+
+type CanvasEditLock = {
+  type: 'CANVAS_EDIT_LOCK';
+  target: CanvasEditLockTarget;
+  schemaId: string;
+  resourceId: string;
+};
+
+export type PostCanvasEditLock = CanvasEditLock & {
+  action: CanvasEditLockAction;
+};
+
+export type ReceiveCanvasEditLock = CanvasEditLock & {
+  sessionId: string;
+  state: CanvasEditLockState;
+  ownerSessionId?: string | null;
+  timestamp: number;
+};
+
 export type PostTablePositionPreview = {
   type: 'TABLE_POSITION_PREVIEW';
   action: PreviewAction;
@@ -137,6 +166,7 @@ export type WebSocketMessage =
   | ReceiveCursor
   | ReceiveSchemaFocus
   | ReceiveChat
+  | ReceiveCanvasEditLock
   | ReceiveTablePositionPreview
   | ReceiveRelationshipExtraPreview
   | ReceiveErdMutated;

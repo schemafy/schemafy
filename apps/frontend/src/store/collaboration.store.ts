@@ -6,13 +6,17 @@ import {
   runInAction,
 } from 'mobx';
 import type {
+  CanvasEditLockAction,
+  CanvasEditLockTarget,
   ChatMessage,
   CursorPosition,
   Participant,
+  PostCanvasEditLock,
   PostChat,
   PostCursor,
   PostRelationshipExtraPreview,
   PostTablePositionPreview,
+  ReceiveCanvasEditLock,
   ReceiveChat,
   ReceiveCursor,
   ReceiveErdMutated,
@@ -35,6 +39,7 @@ const WEBSOCKET_URL =
 const MAX_RECONNECT_ATTEMPTS = 10;
 const BASE_RECONNECT_DELAY_MS = 3000;
 const MAX_RECONNECT_DELAY_MS = 60000;
+const CANVAS_EDIT_LOCK_TTL_MS = 10_000;
 
 export type RevisionSyncStatus = 'applied' | 'stale';
 
@@ -56,7 +61,13 @@ export class CollaborationStore {
   private reconnectAttempts = 0;
   private pendingMessages: WebSocketMessage[] = [];
   connectionStatus: ConnectionStatus = 'disconnected';
-  private _sessionReady = false;
+  private canvasEditLocks = observable.map<
+    string,
+    { ownerSessionId: string; timer: number }
+  >({}, { deep: false });
+  private canvasEditLockListeners = new Set<
+    (message: ReceiveCanvasEditLock) => void
+  >();
   private chatMessageListeners: Set<(message: ChatMessage) => void> = new Set();
   private erdMutatedListeners: Set<
     (message: ReceiveErdMutated, syncStatus: RevisionSyncStatus) => void
@@ -158,8 +169,7 @@ export class CollaborationStore {
       this.ws = null;
     }
 
-    this._sessionReady = false;
-    this.pendingMessages = [];
+    this.clearSession();
     this.connectionStatus = isReconnect ? 'reconnecting' : 'connecting';
 
     const wsUrl = `${WEBSOCKET_URL}?projectId=${projectId}`;
@@ -176,22 +186,26 @@ export class CollaborationStore {
       try {
         const payload: WebSocketMessage = JSON.parse(event.data);
 
-        if (!this._sessionReady) {
-          if (payload.type === 'JOIN' || payload.type === 'LEAVE') {
-            this.pendingMessages.push(payload);
-            return;
-          }
+        if (
+          !this.sessionId &&
+          (payload.type === 'JOIN' ||
+            payload.type === 'LEAVE' ||
+            payload.type === 'CANVAS_EDIT_LOCK')
+        ) {
+          this.pendingMessages.push(payload);
+          return;
         }
 
         if (payload.type === 'SESSION_READY') {
           runInAction(() => {
+            apiClient.defaults.headers.common['X-Session-Id'] =
+              payload.sessionId;
             this.sessionId = payload.sessionId;
             this.participants.clear();
             for (const p of payload.participants) {
               this.participants.set(p.sessionId, p);
             }
           });
-          apiClient.defaults.headers.common['X-Session-Id'] = payload.sessionId;
 
           const pending = this.pendingMessages;
           this.pendingMessages = [];
@@ -199,7 +213,6 @@ export class CollaborationStore {
             this.handleMessage(msg);
           }
 
-          this._sessionReady = true;
           return;
         }
 
@@ -212,6 +225,7 @@ export class CollaborationStore {
     };
 
     this.ws.onclose = () => {
+      runInAction(() => this.clearSession());
       if (!this.projectId || this.reconnectTimeoutId) return;
 
       if (this.reconnectAttempts >= MAX_RECONNECT_ATTEMPTS) {
@@ -248,6 +262,15 @@ export class CollaborationStore {
     };
   }
 
+  private clearSession() {
+    this.sessionId = null;
+    this.pendingMessages = [];
+    delete apiClient.defaults.headers.common['X-Session-Id'];
+    for (const key of this.canvasEditLocks.keys()) {
+      this.removeCanvasEditLock(key);
+    }
+  }
+
   disconnect() {
     if (this.reconnectTimeoutId) {
       clearTimeout(this.reconnectTimeoutId);
@@ -264,10 +287,8 @@ export class CollaborationStore {
     }
 
     this.reconnectAttempts = 0;
-    this._sessionReady = false;
-    this.pendingMessages = [];
+    this.clearSession();
     this.connectionStatus = 'disconnected';
-    delete apiClient.defaults.headers.common['X-Session-Id'];
     previewStore.clearAll();
     runInAction(() => {
       this.projectId = null;
@@ -275,7 +296,6 @@ export class CollaborationStore {
       this.schemaRevisions.clear();
       this.activeChatMessages.clear();
       this.participants.clear();
-      this.sessionId = null;
       operationHistoryStore.clearAll();
     });
   }
@@ -384,6 +404,36 @@ export class CollaborationStore {
     this.send(message);
   }
 
+  getCanvasEditLockOwner(target: CanvasEditLockTarget, resourceId: string) {
+    return (
+      this.canvasEditLocks.get(`${target}:${resourceId}`)?.ownerSessionId ??
+      null
+    );
+  }
+
+  onCanvasEditLockResult(listener: (message: ReceiveCanvasEditLock) => void) {
+    this.canvasEditLockListeners.add(listener);
+    return () => {
+      this.canvasEditLockListeners.delete(listener);
+    };
+  }
+
+  sendCanvasEditLock(
+    action: CanvasEditLockAction,
+    target: CanvasEditLockTarget,
+    schemaId: string,
+    resourceId: string,
+  ) {
+    if (!this.sessionId) return false;
+    return this.send({
+      type: 'CANVAS_EDIT_LOCK',
+      action,
+      target,
+      schemaId,
+      resourceId,
+    });
+  }
+
   sendTablePositionPreview(
     schemaId: string,
     tableId: string,
@@ -419,6 +469,7 @@ export class CollaborationStore {
   private send(
     message:
       | PostChat
+      | PostCanvasEditLock
       | PostCursor
       | PostTablePositionPreview
       | PostRelationshipExtraPreview,
@@ -428,11 +479,12 @@ export class CollaborationStore {
       if (onError) {
         onError(new Error('WebSocket is not ready'));
       }
-      return;
+      return false;
     }
 
     try {
       this.ws.send(JSON.stringify(message));
+      return true;
     } catch (error) {
       if (onError) {
         onError(error);
@@ -441,11 +493,15 @@ export class CollaborationStore {
           context: 'Failed to send a collaboration message.',
         });
       }
+      return false;
     }
   }
 
   private handleMessage(message: WebSocketMessage) {
     switch (message.type) {
+      case 'CANVAS_EDIT_LOCK':
+        this.handleCanvasEditLock(message);
+        break;
       case 'CHAT':
         this.handleChatMessage(message);
         break;
@@ -469,6 +525,44 @@ export class CollaborationStore {
       case 'ERD_MUTATED':
         this.handleErdMutatedMessage(message);
         break;
+    }
+  }
+
+  private removeCanvasEditLock(key: string) {
+    const lock = this.canvasEditLocks.get(key);
+    if (!lock) return;
+    window.clearTimeout(lock.timer);
+    this.canvasEditLocks.delete(key);
+  }
+
+  private handleCanvasEditLock(message: ReceiveCanvasEditLock) {
+    const { target, resourceId, sessionId, ownerSessionId, state } = message;
+    const key = `${target}:${resourceId}`;
+    runInAction(() => {
+      if (state === 'UNAVAILABLE') return;
+      if (state === 'RELEASED' || !ownerSessionId) {
+        if (this.getCanvasEditLockOwner(target, resourceId) === sessionId) {
+          this.removeCanvasEditLock(key);
+        }
+        return;
+      }
+
+      // A rejection identifies the current owner but does not renew their lease.
+      if (
+        state === 'REJECTED' &&
+        this.getCanvasEditLockOwner(target, resourceId) === ownerSessionId
+      )
+        return;
+      this.removeCanvasEditLock(key);
+      const timer = window.setTimeout(
+        action(() => this.removeCanvasEditLock(key)),
+        CANVAS_EDIT_LOCK_TTL_MS,
+      );
+      this.canvasEditLocks.set(key, { ownerSessionId, timer });
+    });
+
+    if (sessionId === this.sessionId) {
+      this.canvasEditLockListeners.forEach((listener) => listener(message));
     }
   }
 
@@ -581,6 +675,10 @@ export class CollaborationStore {
   private handleLeaveMessage(message: ReceiveLeave) {
     previewStore.clearBySession(message.sessionId);
     runInAction(() => {
+      for (const [key, lock] of this.canvasEditLocks) {
+        if (lock.ownerSessionId === message.sessionId)
+          this.removeCanvasEditLock(key);
+      }
       this.participants.delete(message.sessionId);
       this.cursors.delete(message.sessionId);
       this.activeChatMessages.delete(message.sessionId);
