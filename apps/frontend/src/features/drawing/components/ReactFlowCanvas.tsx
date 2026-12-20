@@ -116,7 +116,8 @@ const ReactFlowCanvasComponent = ({
       const nextNodes = [...tables, ...memos].map((node) => {
         const prev = previousNodeMap.get(node.id);
         const draft = tableDrag.position(node.id);
-        if (draft) return { ...node, position: draft };
+        if (draft)
+          return { ...node, position: draft, measured: prev?.measured };
         if (!prev || prev === node) return prev ?? node;
 
         if (
@@ -127,6 +128,8 @@ const ReactFlowCanvasComponent = ({
           return prev;
         }
 
+        if (node.type === 'table' && prev.measured)
+          return { ...node, measured: prev.measured };
         return node;
       });
 
