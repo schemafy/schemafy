@@ -12,10 +12,16 @@ export const useErdCache = (schemaId: string) => {
   const queryClient = useQueryClient();
 
   const updateAffectedTables = useCallback(
-    async (affectedTableIds: string[]) => {
+    async (
+      affectedTableIds: string[],
+      options?: { mode?: 'default' | 'recovery' },
+    ) => {
       if (affectedTableIds.length === 0) return;
+      const isRecovery = options?.mode === 'recovery';
       try {
-        const snapshots = await getTableSnapshots(affectedTableIds);
+        const snapshots = await getTableSnapshots(affectedTableIds, {
+          errorPolicy: isRecovery ? 'suppress-toast' : 'default',
+        });
 
         const deletedTableIds = affectedTableIds.filter(
           (id) => !(id in snapshots),
@@ -52,6 +58,7 @@ export const useErdCache = (schemaId: string) => {
         });
         queryClient.invalidateQueries({
           queryKey: erdKeys.schemaSnapshots(schemaId),
+          refetchType: isRecovery ? 'none' : 'active',
         });
       }
     },

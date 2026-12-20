@@ -142,6 +142,14 @@ export const ERROR_MESSAGES: Record<string, ErrorMessageInfo> = {
   VALIDATION_ERROR: SOMETHING_WENT_WRONG,
 
   SCHEMA_NOT_FOUND: notFound('Schema'),
+  CANVAS_EDIT_LOCK_REJECTED: {
+    message: 'Another editor is moving this table.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  CANVAS_EDIT_LOCK_NOT_OWNER: {
+    message: 'Could not save the change. Please try again.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
   TABLE_NOT_FOUND: notFound('Table'),
   COLUMN_NOT_FOUND: notFound('Column'),
   CONSTRAINT_NOT_FOUND: notFound('Constraint'),

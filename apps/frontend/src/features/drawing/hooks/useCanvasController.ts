@@ -69,7 +69,7 @@ export const useCanvasController = (canEditProject: boolean) => {
 
   const schemaIds = useMemo(() => schemas?.map((s) => s.id) ?? [], [schemas]);
   const { handleMoveEnd } = useViewport(schemaIds);
-  const { tables, addTable, onNodeDrag, onNodeDragStop, onNodesDelete } =
+  const { tables, addTable, tableDrag, onNodesDelete } =
     useTables(canEditProject);
   const { memos, onMemosChange, createMemo } = useMemoContext();
 
@@ -185,8 +185,7 @@ export const useCanvasController = (canEditProject: boolean) => {
       relationships,
     },
     handlers: {
-      onTableDragStop: onNodeDragStop,
-      onTableDrag: onNodeDrag,
+      tableDrag,
       onTablesDelete: onNodesDelete,
       onMemosChange,
       onRelationshipsChange,

@@ -49,8 +49,7 @@ const CanvasContent = observer(({ canEditProject }: CanvasContentProps) => {
     },
     data: { tables, memos, relationships },
     handlers: {
-      onTableDragStop,
-      onTableDrag,
+      tableDrag,
       onTablesDelete,
       onMemosChange,
       onRelationshipsChange,
@@ -89,8 +88,7 @@ const CanvasContent = observer(({ canEditProject }: CanvasContentProps) => {
             memos={memos}
             relationships={relationships}
             activeTool={activeTool}
-            onTableDragStop={onTableDragStop}
-            onTableDrag={onTableDrag}
+            tableDrag={tableDrag}
             onTablesDelete={onTablesDelete}
             onMemosChange={onMemosChange}
             onRelationshipsChange={onRelationshipsChange}

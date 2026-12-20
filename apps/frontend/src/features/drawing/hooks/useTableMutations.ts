@@ -69,9 +69,7 @@ export const useChangeTableExtra = (schemaId: string) => {
       tableId: string;
       data: ChangeTableExtraRequest;
     }) => changeTableExtra(tableId, data, schemaId),
-    onSuccess: (result) => {
-      syncAffectedTables(result);
-    },
+    onSuccess: syncAffectedTables,
   });
 };
 
