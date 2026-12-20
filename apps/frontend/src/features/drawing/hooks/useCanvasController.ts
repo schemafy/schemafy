@@ -55,7 +55,14 @@ export const useCanvasController = (canEditProject: boolean) => {
     return () => window.removeEventListener('mousemove', handleGlobalMouseMove);
   }, []);
 
-  const { handleUndo, handleRedo } = useUndoRedo();
+  const schemaIds = useMemo(() => schemas?.map((s) => s.id) ?? [], [schemas]);
+  const { handleMoveEnd } = useViewport(schemaIds);
+  const [moveQueue] = useState(() => new CanvasMoveQueue());
+  const { tables, addTable, tableDrag, onNodesDelete } = useTables(
+    canEditProject,
+    moveQueue,
+  );
+  const undoRedo = useUndoRedo(tableDrag.hasActiveMoves);
 
   useCanvasKeyboard({
     mousePositionRef,
@@ -64,17 +71,10 @@ export const useCanvasController = (canEditProject: boolean) => {
     activeTool,
     openChatInput: chat.open,
     setActiveTool,
-    onUndo: handleUndo,
-    onRedo: handleRedo,
+    onUndo: undoRedo.handleUndo,
+    onRedo: undoRedo.handleRedo,
   });
 
-  const schemaIds = useMemo(() => schemas?.map((s) => s.id) ?? [], [schemas]);
-  const { handleMoveEnd } = useViewport(schemaIds);
-  const [moveQueue] = useState(() => new CanvasMoveQueue());
-  const { tables, addTable, tableDrag, onNodesDelete } = useTables(
-    canEditProject,
-    moveQueue,
-  );
   const { memos, onMemosChange, createMemo } = useMemoContext();
 
   const {
@@ -189,6 +189,7 @@ export const useCanvasController = (canEditProject: boolean) => {
       relationships,
     },
     handlers: {
+      undoRedo,
       tableDrag,
       onTablesDelete: onNodesDelete,
       onMemosChange,

@@ -49,6 +49,7 @@ const CanvasContent = observer(({ canEditProject }: CanvasContentProps) => {
     },
     data: { tables, memos, relationships },
     handlers: {
+      undoRedo,
       tableDrag,
       onTablesDelete,
       onMemosChange,
@@ -72,6 +73,7 @@ const CanvasContent = observer(({ canEditProject }: CanvasContentProps) => {
     <>
       <div className="flex flex-1 overflow-hidden bg-schemafy-canvas">
         <Toolbar
+          undoRedo={undoRedo}
           setActiveTool={setActiveTool}
           activeTool={activeTool}
           relationshipConfig={relationshipConfig}

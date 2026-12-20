@@ -56,7 +56,7 @@ export const useErdCache = (schemaId: string) => {
         reportUnexpectedError(error, {
           context: 'Unexpected diagram cache refresh failure.',
         });
-        queryClient.invalidateQueries({
+        await queryClient.invalidateQueries({
           queryKey: erdKeys.schemaSnapshots(schemaId),
           refetchType: isRecovery ? 'none' : 'active',
         });

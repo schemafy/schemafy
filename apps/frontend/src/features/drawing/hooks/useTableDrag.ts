@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { reaction } from 'mobx';
+import { observable, reaction, runInAction } from 'mobx';
 import { toast } from 'sonner';
 import { getErrorMessage } from '@/lib/api/error-messages';
 import type {
@@ -13,6 +13,7 @@ import { useChangeTableExtra } from './useTableMutations';
 import { useErdCache } from './useErdCache';
 
 const TARGET = 'TABLE_POSITION';
+const RELEASE_TIMEOUT_MS = 1_000;
 const ACQUIRE_TIMEOUT_MS = 1_000;
 const RENEW_INTERVAL_MS = 4_000;
 const PREVIEW_INTERVAL_MS = 50;
@@ -43,7 +44,7 @@ export const useTableDrag = (
         (tableId, position) => save({ tableId, data: { extra: { position } } }),
         (tableId) => {
           restorePosition(tableId);
-          void updateAffectedTables([tableId], { mode: 'recovery' });
+          return updateAffectedTables([tableId], { mode: 'recovery' });
         },
       ),
     [schemaId, moveQueue, save, restorePosition, updateAffectedTables],
@@ -57,9 +58,11 @@ function createTableDragController(
   schemaId: string,
   moveQueue: CanvasMoveQueue,
   save: (tableId: string, position: Point) => Promise<unknown>,
-  recover: (tableId: string) => void,
+  recover: (tableId: string) => Promise<void>,
 ) {
-  const active = new Map<string, TableDrag>();
+  const active = observable.map<string, TableDrag>(undefined, { deep: false });
+  const recovering = observable.set<TableDrag>([], { deep: false });
+  const pendingReleases = new Map<string, number>();
 
   function sendLock(action: CanvasEditLockAction, tableId: string) {
     return collaboration.sendCanvasEditLock(action, TARGET, schemaId, tableId);
@@ -78,7 +81,12 @@ function createTableDragController(
       dragging: true,
       lock: 'pending',
     };
-    active.set(tableId, drag);
+    runInAction(() => active.set(tableId, drag));
+    if (!pendingReleases.has(tableId)) acquire(drag);
+  }
+
+  function acquire(drag: TableDrag) {
+    const { tableId } = drag;
     if (!sendLock('ACQUIRE', tableId)) {
       fallback(drag);
       return;
@@ -135,19 +143,57 @@ function createTableDragController(
 
   function cancel(drag: TableDrag) {
     release(drag);
-    recover(drag.tableId);
+    void recoverPosition(drag);
     void moveQueue.flush();
+  }
+
+  async function recoverPosition(drag: TableDrag) {
+    runInAction(() => recovering.add(drag));
+    try {
+      await recover(drag.tableId);
+    } finally {
+      runInAction(() => recovering.delete(drag));
+    }
   }
 
   function release(drag: TableDrag) {
     clearTimers(drag);
     moveQueue.discard(drag);
-    active.delete(drag.tableId);
+    runInAction(() => active.delete(drag.tableId));
     if (drag.ownerSessionId !== collaboration.sessionId) return;
     if (drag.lastPreview !== undefined) {
       collaboration.sendTablePositionPreview(schemaId, drag.tableId, null);
     }
-    sendLock('RELEASE', drag.tableId);
+    requestRelease(drag.tableId);
+  }
+
+  function requestRelease(tableId: string, lockSchemaId = schemaId) {
+    if (pendingReleases.has(tableId)) return;
+    const sent = collaboration.sendCanvasEditLock(
+      'RELEASE',
+      TARGET,
+      lockSchemaId,
+      tableId,
+    );
+    if (!sent) return;
+
+    const timer = window.setTimeout(
+      () => finishRelease(tableId),
+      RELEASE_TIMEOUT_MS,
+    );
+    pendingReleases.set(tableId, timer);
+  }
+
+  function finishRelease(tableId: string) {
+    window.clearTimeout(pendingReleases.get(tableId));
+    pendingReleases.delete(tableId);
+    const drag = active.get(tableId);
+    if (drag) acquire(drag);
+  }
+
+  function clearPendingReleases() {
+    pendingReleases.forEach((timer) => window.clearTimeout(timer));
+    pendingReleases.clear();
   }
 
   function clearTimers(drag: TableDrag) {
@@ -176,16 +222,21 @@ function createTableDragController(
   function handleLockResult(message: ReceiveCanvasEditLock) {
     if (message.target !== TARGET) return;
     const { resourceId, state, ownerSessionId } = message;
+    if (pendingReleases.has(resourceId)) {
+      if (
+        state === 'RELEASED' ||
+        state === 'REJECTED' ||
+        state === 'UNAVAILABLE'
+      ) {
+        finishRelease(resourceId);
+      }
+      return;
+    }
     const drag = active.get(resourceId);
     if (state === 'ACQUIRED' || state === 'RENEWED') {
       if (!ownerSessionId || ownerSessionId !== collaboration.sessionId) return;
       if (drag) return approve(drag, ownerSessionId);
-      collaboration.sendCanvasEditLock(
-        'RELEASE',
-        TARGET,
-        message.schemaId,
-        resourceId,
-      );
+      requestRelease(resourceId, message.schemaId);
       return;
     }
     if (!drag) return;
@@ -206,6 +257,7 @@ function createTableDragController(
     const stopWatching = reaction(
       () => collaboration.sessionId,
       (sessionId) => {
+        clearPendingReleases();
         if (!sessionId && collaboration.projectId) active.forEach(fallback);
       },
     );
@@ -213,6 +265,7 @@ function createTableDragController(
       unsubscribe();
       stopWatching();
       active.forEach(release);
+      clearPendingReleases();
     };
   }
 
@@ -222,6 +275,7 @@ function createTableDragController(
       start,
       move,
       stop,
+      hasActiveMoves: () => active.size > 0 || recovering.size > 0,
       position: (id: string) => active.get(id)?.position,
       isDragging: (id: string) => active.get(id)?.dragging ?? false,
     },
