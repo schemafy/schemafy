@@ -7,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components';
+import { reportUnexpectedError } from '@/lib';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -34,8 +35,11 @@ export const ConfirmDialog = ({
     try {
       await onConfirm();
       onOpenChange(false);
-    } catch {
-      return;
+    } catch (error) {
+      reportUnexpectedError(error, {
+        context: 'Unexpected error while confirming the dialog action.',
+        userMessage: 'Something went wrong. Please try again.',
+      });
     } finally {
       setIsConfirming(false);
     }

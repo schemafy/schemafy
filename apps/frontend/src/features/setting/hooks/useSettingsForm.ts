@@ -27,8 +27,9 @@ export const useSettingsForm = () => {
   };
 
   const confirmDeleteAccount = async () => {
+    await deleteAccount();
+
     try {
-      await deleteAccount();
       clearAuthSession();
       await navigate({
         to: '/signin',
@@ -37,10 +38,11 @@ export const useSettingsForm = () => {
       });
     } catch (error) {
       reportUnexpectedError(error, {
-        context: 'Unexpected account deletion failure.',
-        userMessage: 'Failed to delete account. Please try again.',
+        context:
+          'Unexpected error while clearing the session after withdrawal.',
+        userMessage:
+          'Your account was deleted, but signing out failed. Please refresh the page.',
       });
-      throw error;
     }
   };
 
