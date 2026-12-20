@@ -14,6 +14,7 @@ import {
   type Connection,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { collaborationStore } from '@/store/collaboration.store';
 import type { useTableDrag } from '../hooks/useTableDrag';
 import type { TableData } from '../types';
 import type { MemoData } from '@/features/memo/hooks/memo.helper';
@@ -134,20 +135,25 @@ const ReactFlowCanvasComponent = ({
 
   const handleNodesChange = useCallback(
     (changes: NodeChange[]) => {
-      const accepted = changes.filter(
-        (change) =>
-          change.type !== 'position' ||
+      const positions = changes.filter((change) => change.type === 'position');
+      const isTableGroup =
+        positions.length > 1 && positions.some(({ id }) => tableIds.has(id));
+      const accepted = changes.filter((change) => {
+        if (change.type !== 'position') return true;
+        if (isTableGroup) return false;
+        return (
           change.dragging === undefined ||
           !tableIds.has(change.id) ||
-          tableDrag.isDragging(change.id),
-      );
+          tableDrag.isDragging(change.id)
+        );
+      });
       setLocalNodes((nds) => applyNodeChanges(accepted, nds));
 
       if (!canEditProject) return;
 
       const memoChanges: NodeChange[] = [];
 
-      changes.forEach((change) => {
+      accepted.forEach((change) => {
         if (!('id' in change)) return;
         if (change.type === 'position' && change.dragging) return;
 
@@ -162,8 +168,11 @@ const ReactFlowCanvasComponent = ({
   );
 
   const handleNodeDragStart = useCallback<OnNodeDrag>(
-    (_, node) => {
+    (_, node, draggedNodes) => {
       if (!canEditProject || !tableIds.has(node.id)) return;
+      if (draggedNodes.length > 1) return;
+      if (collaborationStore.getRemoteLockOwner('TABLE_POSITION', node.id))
+        return;
       tableDrag.start(node.id, node.position);
     },
     [canEditProject, tableDrag, tableIds],

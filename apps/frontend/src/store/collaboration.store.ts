@@ -40,6 +40,8 @@ const MAX_RECONNECT_ATTEMPTS = 10;
 const BASE_RECONNECT_DELAY_MS = 3000;
 const MAX_RECONNECT_DELAY_MS = 60000;
 const CANVAS_EDIT_LOCK_TTL_MS = 10_000;
+const tablePreviewId = (sessionId: string, tableId: string) =>
+  `${sessionId}:table-position:${tableId}`;
 
 export type RevisionSyncStatus = 'applied' | 'stale';
 
@@ -63,7 +65,7 @@ export class CollaborationStore {
   connectionStatus: ConnectionStatus = 'disconnected';
   private canvasEditLocks = observable.map<
     string,
-    { ownerSessionId: string; timer: number }
+    { ownerSessionId: string; timer: number; previewId?: string }
   >({}, { deep: false });
   private canvasEditLockListeners = new Set<
     (message: ReceiveCanvasEditLock) => void
@@ -411,6 +413,11 @@ export class CollaborationStore {
     );
   }
 
+  getRemoteLockOwner(target: CanvasEditLockTarget, resourceId: string) {
+    const owner = this.getCanvasEditLockOwner(target, resourceId);
+    return owner === this.sessionId ? null : owner;
+  }
+
   onCanvasEditLockResult(listener: (message: ReceiveCanvasEditLock) => void) {
     this.canvasEditLockListeners.add(listener);
     return () => {
@@ -532,6 +539,7 @@ export class CollaborationStore {
     const lock = this.canvasEditLocks.get(key);
     if (!lock) return;
     window.clearTimeout(lock.timer);
+    if (lock.previewId) previewStore.removePreview(lock.previewId);
     this.canvasEditLocks.delete(key);
   }
 
@@ -553,12 +561,24 @@ export class CollaborationStore {
         this.getCanvasEditLockOwner(target, resourceId) === ownerSessionId
       )
         return;
-      this.removeCanvasEditLock(key);
+      const previous = this.canvasEditLocks.get(key);
+      if (previous?.ownerSessionId === ownerSessionId) {
+        window.clearTimeout(previous.timer);
+      } else {
+        this.removeCanvasEditLock(key);
+      }
       const timer = window.setTimeout(
         action(() => this.removeCanvasEditLock(key)),
         CANVAS_EDIT_LOCK_TTL_MS,
       );
-      this.canvasEditLocks.set(key, { ownerSessionId, timer });
+      this.canvasEditLocks.set(key, {
+        ownerSessionId,
+        timer,
+        previewId:
+          target === 'TABLE_POSITION'
+            ? tablePreviewId(ownerSessionId, resourceId)
+            : undefined,
+      });
     });
 
     if (sessionId === this.sessionId) {
@@ -627,7 +647,7 @@ export class CollaborationStore {
   private handleTablePositionPreviewMessage(
     message: ReceiveTablePositionPreview,
   ) {
-    const previewId = `${message.sessionId}:table-position:${message.tableId}`;
+    const previewId = tablePreviewId(message.sessionId, message.tableId);
 
     if (message.action === 'CLEAR') {
       previewStore.removePreview(previewId);
@@ -636,6 +656,11 @@ export class CollaborationStore {
 
     if (!message.position) return;
 
+    // A stationary drag still renews its lock without sending new positions.
+    const owner = this.getCanvasEditLockOwner(
+      'TABLE_POSITION',
+      message.tableId,
+    );
     previewStore.addPreview({
       previewId,
       kind: 'TABLE_POSITION',
@@ -644,7 +669,7 @@ export class CollaborationStore {
       tableId: message.tableId,
       position: message.position,
       createdAt: Date.now(),
-      ttlMs: 2_000,
+      ttlMs: owner === message.sessionId ? null : 2_000,
     });
   }
 

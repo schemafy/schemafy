@@ -95,6 +95,9 @@ const ErrorMessages: Record<string, ErrorInfo> = {
   VALIDATION_ERROR: SOMETHING_WENT_WRONG,
 
   SCHEMA_NOT_FOUND: notFound(),
+  CANVAS_EDIT_LOCK_NOT_OWNER: {
+    category: ErrorCategory.USER_FEEDBACK,
+  },
   DDL_INVALID_VALUE: CHECK_INPUT,
   DDL_UNSUPPORTED_VENDOR: CHECK_INPUT,
   DDL_TABLE_NOT_FOUND: notFound(),
