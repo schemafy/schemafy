@@ -146,6 +146,10 @@ export const ERROR_MESSAGES: Record<string, ErrorMessageInfo> = {
     message: 'Another editor is moving this table.',
     category: ErrorCategory.USER_FEEDBACK,
   },
+  RELATIONSHIP_EDIT_LOCK_REJECTED: {
+    message: 'Another editor is adjusting this relationship.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
   CANVAS_EDIT_LOCK_NOT_OWNER: {
     message: 'Could not save the change. Please try again.',
     category: ErrorCategory.USER_FEEDBACK,

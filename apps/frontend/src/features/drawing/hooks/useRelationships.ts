@@ -1,151 +1,42 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Connection, Edge, EdgeChange } from '@xyflow/react';
 import { toast } from 'sonner';
+import { previewStore } from '@/store/preview.store';
 import { useSelectedSchema } from '../contexts';
 import { useSchemaSnapshots } from './useSchemaSnapshots';
 import {
   useChangeRelationshipCardinality,
-  useChangeRelationshipExtra,
   useChangeRelationshipKind,
   useChangeRelationshipName,
   useCreateRelationshipWithExtra,
   useDeleteRelationship,
 } from './useRelationshipMutations';
 import {
-  convertSnapshotsToEdges,
+  createEdgeConverter,
   findRelationshipById,
-  parseRelationshipExtra,
   validateConnection,
 } from '../utils/relationshipHelpers';
-import type { Point, RelationshipConfig, RelationshipExtra } from '../types';
+import type { RelationshipConfig, RelationshipExtra } from '../types';
 import { RELATIONSHIP_TYPES } from '../types';
 import { useLatest } from './useLatest';
-import type {
-  RelationshipSnapshotResponse,
-  TableSnapshotResponse,
-} from '../api';
-import { collaborationStore } from '@/store/collaboration.store';
-import { previewStore } from '@/store/preview.store';
-import type { PreviewEntry, RelationshipExtraPreviewEntry } from '@/store';
-import { useThrottledCallback } from '@/hooks/useThrottledCallback';
+import type { CanvasMoveQueue } from '../utils/canvasMoveQueue';
+import { useRelationshipDrag } from './useRelationshipDrag';
 
-const RELATIONSHIP_EXTRA_PREVIEW_THROTTLE_MS = 50;
-const RELATIONSHIP_EXTRA_PREVIEW_CLEAR_DELAY_MS = 500;
-
-const attachControlPointHandler = (
-  edge: Edge,
-  onControlPointDragEnd: (
-    relationshipId: string,
-    controlPoint1: Point,
-    controlPoint2?: Point,
-  ) => void,
-  onControlPointDrag: (
-    relationshipId: string,
-    controlPoint1: Point,
-    controlPoint2?: Point,
-  ) => void,
-) =>
-  ({
-    ...edge,
-    data: {
-      ...edge.data,
-      onControlPointDragEnd,
-      onControlPointDrag,
-    },
-  }) as Edge;
-
-const isRelationshipExtraPreview = (
-  entry: PreviewEntry,
-): entry is RelationshipExtraPreviewEntry =>
-  entry.kind === 'RELATIONSHIP_EXTRA';
-
-const getRelationshipExtraPreviewMap = (schemaId: string) => {
-  const previewExtras = new Map<string, RelationshipExtra>();
-
-  for (const entry of previewStore.previews.values()) {
-    if (isRelationshipExtraPreview(entry) && entry.schemaId === schemaId) {
-      previewExtras.set(entry.relationshipId, entry.extra);
-    }
-  }
-
-  return previewExtras;
-};
-
-const applyRelationshipExtraPreviews = (
-  edges: Edge[],
-  previewExtras: Map<string, RelationshipExtra>,
+export const useRelationships = (
+  relationshipConfig: RelationshipConfig,
+  moveQueue: CanvasMoveQueue,
+  canEditProject: boolean,
 ) => {
-  if (previewExtras.size === 0) return edges;
-
-  return edges.map((edge) => {
-    const extra = previewExtras.get(edge.id);
-    if (!extra) return edge;
-
-    return {
-      ...edge,
-      sourceHandle: extra.fkHandle,
-      targetHandle: extra.pkHandle,
-      data: {
-        ...edge.data,
-        controlPoint1: extra.controlPoint1,
-        controlPoint2: extra.controlPoint2,
-      },
-    } as Edge;
-  });
-};
-
-const collectRelationshipSnapshots = (
-  snapshots: Record<string, TableSnapshotResponse>,
-) => {
-  const relationshipSnapshots = new Map<string, RelationshipSnapshotResponse>();
-  const tableIds = new Set(Object.keys(snapshots));
-
-  Object.values(snapshots).forEach((snapshot) => {
-    snapshot.relationships.forEach((relationshipSnapshot) => {
-      const { relationship } = relationshipSnapshot;
-
-      if (
-        !tableIds.has(relationship.fkTableId) ||
-        !tableIds.has(relationship.pkTableId)
-      ) {
-        return;
-      }
-
-      relationshipSnapshots.set(relationship.id, relationshipSnapshot);
-    });
-  });
-
-  return relationshipSnapshots;
-};
-
-export const useRelationships = (relationshipConfig: RelationshipConfig) => {
   const { selectedSchemaId } = useSelectedSchema();
   const { data: schemaSnapshots } = useSchemaSnapshots(selectedSchemaId);
   const snapshotsData = schemaSnapshots.snapshots;
-  const relationshipExtraPreviewEntries = [
-    ...previewStore.previews.values(),
-  ].filter(
-    (entry): entry is RelationshipExtraPreviewEntry =>
-      isRelationshipExtraPreview(entry) && entry.schemaId === selectedSchemaId,
-  );
-  const relationshipExtraPreviewKey = relationshipExtraPreviewEntries
-    .map((entry) => `${entry.relationshipId}:${JSON.stringify(entry.extra)}`)
-    .sort()
-    .join('|');
+  const controlPointDrag = useRelationshipDrag(selectedSchemaId, moveQueue);
   const snapshotsRef = useLatest(snapshotsData);
   const relationshipConfigRef = useLatest(relationshipConfig);
-  const previousSnapshotsRef = useRef<Record<
-    string,
-    TableSnapshotResponse
-  > | null>(null);
-  const previousSchemaIdRef = useRef(selectedSchemaId);
-
   const { mutate: createRelationshipWithExtra } =
     useCreateRelationshipWithExtra(selectedSchemaId);
   const { mutate: changeRelationshipName } =
     useChangeRelationshipName(selectedSchemaId);
-  const { mutate: changeRelationshipExtra } =
-    useChangeRelationshipExtra(selectedSchemaId);
   const { mutate: changeRelationshipKind } =
     useChangeRelationshipKind(selectedSchemaId);
   const { mutate: changeRelationshipCardinality } =
@@ -156,207 +47,52 @@ export const useRelationships = (relationshipConfig: RelationshipConfig) => {
   const [selectedRelationship, setSelectedRelationship] = useState<
     string | null
   >(null);
-  const justFinishedControlPointDrag = useRef(false);
-  const clearPreviewTimerRef = useRef<number | null>(null);
+  const convertEdges = useMemo(
+    () => createEdgeConverter(canEditProject ? controlPointDrag : undefined),
+    [canEditProject, controlPointDrag],
+  );
+  const edges = useMemo(
+    () => convertEdges(snapshotsData),
+    [convertEdges, snapshotsData],
+  );
+
+  const previews = new Map<string, RelationshipExtra>();
+  for (const entry of previewStore.previews.values()) {
+    if (
+      entry.kind === 'RELATIONSHIP_EXTRA' &&
+      entry.schemaId === selectedSchemaId
+    ) {
+      previews.set(entry.relationshipId, entry.extra);
+    }
+  }
+
+  // Bind the draft and the saved points in the same render to avoid flashing the old path.
+  const relationships =
+    controlPointDrag.hasActiveMoves() ||
+    selectedRelationship ||
+    previews.size > 0
+      ? edges.map((edge) => {
+          const draft = controlPointDrag.draft(edge.id);
+          const selected = edge.id === selectedRelationship;
+          const preview = previews.get(edge.id);
+          if (!draft && !preview)
+            return selected ? { ...edge, selected } : edge;
+          return {
+            ...edge,
+            selected,
+            data: { ...edge.data, ...preview, controlPointDraft: draft },
+          };
+        })
+      : edges;
 
   useEffect(() => {
-    return () => {
-      if (clearPreviewTimerRef.current !== null) {
-        window.clearTimeout(clearPreviewTimerRef.current);
-      }
-    };
-  }, []);
-
-  const updateExtra = useCallback(
-    (
-      relationshipId: string,
-      updater: (extra: RelationshipExtra) => RelationshipExtra,
-    ) => {
-      const snapshot = findRelationshipById(
-        snapshotsRef.current,
-        relationshipId,
-      );
-      if (!snapshot) return;
-
-      const currentExtra = parseRelationshipExtra(snapshot.relationship.extra);
-      changeRelationshipExtra({
-        relationshipId,
-        data: { extra: updater(currentExtra) },
-      });
-    },
-    [changeRelationshipExtra, snapshotsRef],
-  );
-
-  const updateRelationshipControlPoint = useCallback(
-    (relationshipId: string, controlPoint1: Point, controlPoint2?: Point) => {
-      const snapshot = findRelationshipById(
-        snapshotsRef.current,
-        relationshipId,
-      );
-      if (!snapshot) return;
-
-      justFinishedControlPointDrag.current = true;
-      requestAnimationFrame(() => {
-        justFinishedControlPointDrag.current = false;
-      });
-
-      updateExtra(relationshipId, (extra: RelationshipExtra) => ({
-        ...extra,
-        controlPoint1,
-        controlPoint2: controlPoint2 ?? undefined,
-      }));
-
-      collaborationStore.sendRelationshipExtraPreview(
-        selectedSchemaId,
-        relationshipId,
-        {
-          ...parseRelationshipExtra(snapshot.relationship.extra),
-          controlPoint1,
-          controlPoint2: controlPoint2 ?? undefined,
-        },
-      );
-
-      if (clearPreviewTimerRef.current !== null) {
-        window.clearTimeout(clearPreviewTimerRef.current);
-      }
-      clearPreviewTimerRef.current = window.setTimeout(() => {
-        collaborationStore.sendRelationshipExtraPreview(
-          selectedSchemaId,
-          relationshipId,
-          null,
-        );
-        clearPreviewTimerRef.current = null;
-      }, RELATIONSHIP_EXTRA_PREVIEW_CLEAR_DELAY_MS);
-    },
-    [selectedSchemaId, snapshotsRef, updateExtra],
-  );
-
-  const sendRelationshipExtraPreview = useThrottledCallback(
-    (relationshipId: string, controlPoint1: Point, controlPoint2?: Point) => {
-      const snapshot = findRelationshipById(
-        snapshotsRef.current,
-        relationshipId,
-      );
-      if (!snapshot) return;
-
-      const currentExtra = parseRelationshipExtra(snapshot.relationship.extra);
-
-      collaborationStore.sendRelationshipExtraPreview(
-        selectedSchemaId,
-        relationshipId,
-        {
-          ...currentExtra,
-          controlPoint1,
-          controlPoint2: controlPoint2 ?? undefined,
-        },
-      );
-    },
-    RELATIONSHIP_EXTRA_PREVIEW_THROTTLE_MS,
-  );
-
-  const [relationships, setRelationships] = useState<Edge[]>(() =>
-    applyRelationshipExtraPreviews(
-      convertSnapshotsToEdges(snapshotsData).map((edge) =>
-        attachControlPointHandler(
-          edge,
-          updateRelationshipControlPoint,
-          sendRelationshipExtraPreview,
-        ),
-      ),
-      getRelationshipExtraPreviewMap(selectedSchemaId),
-    ),
-  );
-
-  useEffect(() => {
-    const previousSnapshots = previousSnapshotsRef.current;
-    const schemaChanged = previousSchemaIdRef.current !== selectedSchemaId;
-
-    previousSnapshotsRef.current = snapshotsData;
-    previousSchemaIdRef.current = selectedSchemaId;
-    const relationshipExtraPreviewMap =
-      getRelationshipExtraPreviewMap(selectedSchemaId);
-
-    setRelationships((previousRelationships) => {
-      if (!previousSnapshots || schemaChanged) {
-        return applyRelationshipExtraPreviews(
-          convertSnapshotsToEdges(snapshotsData).map((edge) =>
-            attachControlPointHandler(
-              edge,
-              updateRelationshipControlPoint,
-              sendRelationshipExtraPreview,
-            ),
-          ),
-          relationshipExtraPreviewMap,
-        );
-      }
-
-      const previousEdgesById = new Map(
-        previousRelationships.map((relationship) => [
-          relationship.id,
-          relationship,
-        ]),
-      );
-      const previousRelationshipSnapshots =
-        collectRelationshipSnapshots(previousSnapshots);
-      const nextRelationshipSnapshots =
-        collectRelationshipSnapshots(snapshotsData);
-
-      nextRelationshipSnapshots.forEach(
-        (relationshipSnapshot, relationshipId) => {
-          const previousRelationshipSnapshot =
-            previousRelationshipSnapshots.get(relationshipId);
-
-          if (
-            !previousRelationshipSnapshot ||
-            previousRelationshipSnapshot !== relationshipSnapshot
-          ) {
-            const nextEdge = convertSnapshotsToEdges({
-              [relationshipSnapshot.relationship.fkTableId]:
-                snapshotsData[relationshipSnapshot.relationship.fkTableId],
-              [relationshipSnapshot.relationship.pkTableId]:
-                snapshotsData[relationshipSnapshot.relationship.pkTableId],
-            }).find((edge) => edge.id === relationshipId);
-
-            if (nextEdge) {
-              previousEdgesById.set(
-                relationshipId,
-                attachControlPointHandler(
-                  nextEdge,
-                  updateRelationshipControlPoint,
-                  sendRelationshipExtraPreview,
-                ),
-              );
-            }
-          }
-        },
-      );
-
-      return applyRelationshipExtraPreviews(
-        Array.from(nextRelationshipSnapshots.keys()).map(
-          (relationshipId) => previousEdgesById.get(relationshipId)!,
-        ),
-        relationshipExtraPreviewMap,
-      );
-    });
-  }, [
-    snapshotsData,
-    selectedSchemaId,
-    updateRelationshipControlPoint,
-    sendRelationshipExtraPreview,
-    relationshipExtraPreviewKey,
-  ]);
-
-  useEffect(() => {
-    setSelectedRelationship((currentSelectedRelationship) => {
-      if (!currentSelectedRelationship) return currentSelectedRelationship;
-
-      const relationshipExists = relationships.some(
-        (relationship) => relationship.id === currentSelectedRelationship,
-      );
-
-      return relationshipExists ? currentSelectedRelationship : null;
-    });
-  }, [relationships]);
+    if (
+      selectedRelationship &&
+      !edges.some((edge) => edge.id === selectedRelationship)
+    ) {
+      setSelectedRelationship(null);
+    }
+  }, [edges, selectedRelationship]);
 
   const createRelationshipFromValidation = useCallback(
     (
@@ -429,7 +165,6 @@ export const useRelationships = (relationshipConfig: RelationshipConfig) => {
 
   const onRelationshipClick = useCallback(
     (event: React.MouseEvent, relationship: Edge) => {
-      if (justFinishedControlPointDrag.current) return;
       event.stopPropagation();
       setSelectedRelationship(relationship.id);
     },
@@ -501,6 +236,7 @@ export const useRelationships = (relationshipConfig: RelationshipConfig) => {
   );
 
   return {
+    hasActiveMoves: controlPointDrag.hasActiveMoves,
     relationships,
     selectedRelationship,
     onConnect,

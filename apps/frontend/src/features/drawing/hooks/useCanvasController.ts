@@ -62,7 +62,24 @@ export const useCanvasController = (canEditProject: boolean) => {
     canEditProject,
     moveQueue,
   );
-  const undoRedo = useUndoRedo(tableDrag.hasActiveMoves);
+  const {
+    relationships,
+    hasActiveMoves: hasRelationshipMoves,
+    selectedRelationship,
+    onConnect,
+    onRelationshipsChange,
+    onRelationshipClick,
+    updateRelationshipConfig,
+    deleteRelationship,
+    updateRelationshipName,
+    setSelectedRelationship,
+  } = useRelationships(relationshipConfig, moveQueue, canEditProject);
+
+  const hasActiveMoves = useCallback(
+    () => tableDrag.hasActiveMoves() || hasRelationshipMoves(),
+    [tableDrag, hasRelationshipMoves],
+  );
+  const undoRedo = useUndoRedo(hasActiveMoves);
 
   useCanvasKeyboard({
     mousePositionRef,
@@ -76,18 +93,6 @@ export const useCanvasController = (canEditProject: boolean) => {
   });
 
   const { memos, onMemosChange, createMemo } = useMemoContext();
-
-  const {
-    relationships,
-    selectedRelationship,
-    onConnect,
-    onRelationshipsChange,
-    onRelationshipClick,
-    updateRelationshipConfig,
-    deleteRelationship,
-    updateRelationshipName,
-    setSelectedRelationship,
-  } = useRelationships(relationshipConfig);
 
   const handleMemoCancel = useCallback(() => {
     setTempMemoPosition(null);

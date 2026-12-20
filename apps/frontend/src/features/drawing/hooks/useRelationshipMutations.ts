@@ -19,7 +19,8 @@ import type {
   AddRelationshipColumnRequest,
   ChangeRelationshipColumnPositionRequest,
 } from '../api';
-import { useErdCache } from './useErdCache';
+import { syncCommittedRevision } from '../api/mutation-request';
+import { useErdCache, useUpdateAffectedTables } from './useErdCache';
 
 export const useCreateRelationshipWithExtra = (schemaId: string) => {
   const { syncAffectedTables } = useErdCache(schemaId);
@@ -82,18 +83,21 @@ export const useChangeRelationshipCardinality = (schemaId: string) => {
   });
 };
 
-export const useChangeRelationshipExtra = (schemaId: string) => {
-  const { syncAffectedTables } = useErdCache(schemaId);
+export const useChangeRelationshipExtra = () => {
+  const updateAffectedTables = useUpdateAffectedTables();
   return useMutation({
     mutationFn: ({
+      schemaId,
       relationshipId,
       data,
     }: {
+      schemaId: string;
       relationshipId: string;
       data: ChangeRelationshipExtraRequest;
     }) => changeRelationshipExtra(relationshipId, data, schemaId),
-    onSuccess: (result) => {
-      syncAffectedTables(result);
+    onSuccess: (result, { schemaId }) => {
+      syncCommittedRevision(schemaId, result);
+      return updateAffectedTables(schemaId, result.affectedTableIds);
     },
   });
 };

@@ -81,10 +81,17 @@ export const RelationshipEditor = ({
   );
 
   useEffect(() => {
-    const newData = extractRelationshipData(relationship);
-    setLocalName(newData.name);
-    setLocalConfig(createConfig(newData));
-  }, [selectedRelationship, relationship]);
+    setLocalName(originalData.name);
+    setLocalConfig({
+      type: originalData.type,
+      isNonIdentifying: originalData.isNonIdentifying,
+    });
+  }, [
+    selectedRelationship,
+    originalData.name,
+    originalData.type,
+    originalData.isNonIdentifying,
+  ]);
 
   const hasChanges =
     localName !== originalData.name ||

@@ -8,6 +8,7 @@ import type {
 import {
   RELATIONSHIP_TYPES,
   RELATIONSHIP_STYLE_TYPES,
+  type EdgeData,
   type RelationshipType,
   type RelationshipExtra,
   type ConnectionValidationResult,
@@ -25,6 +26,7 @@ const getRelationshipStyle = (isNonIdentifying: boolean) => {
 
 const convertRelationshipSnapshotToEdge = (
   snapshot: RelationshipSnapshotResponse,
+  controlPointDrag: EdgeData['controlPointDrag'],
 ): Edge => {
   const { relationship } = snapshot;
   const extra = parseRelationshipExtra(relationship.extra);
@@ -51,6 +53,7 @@ const convertRelationshipSnapshotToEdge = (
     },
     data: {
       relationshipType,
+      controlPointDrag,
       isNonIdentifying,
       controlPoint1: extra.controlPoint1,
       controlPoint2: extra.controlPoint2,
@@ -58,38 +61,30 @@ const convertRelationshipSnapshotToEdge = (
   } as Edge;
 };
 
-const isDefinedTableSnapshot = (
-  snapshot: TableSnapshotResponse | undefined,
-): snapshot is TableSnapshotResponse => snapshot !== undefined;
+export function createEdgeConverter(
+  controlPointDrag: EdgeData['controlPointDrag'],
+) {
+  const cache = new WeakMap<RelationshipSnapshotResponse, Edge>();
 
-export const convertSnapshotsToEdges = (
-  snapshots: Record<string, TableSnapshotResponse | undefined>,
-): Edge[] => {
-  const seenRelationshipIds = new Set<string>();
-  const validSnapshots = Object.values(snapshots).filter(
-    isDefinedTableSnapshot,
-  );
-  const tableIds = new Set(validSnapshots.map((snapshot) => snapshot.table.id));
+  return (snapshots: Record<string, TableSnapshotResponse>) => {
+    const edges = new Map<string, Edge>();
+    for (const table of Object.values(snapshots)) {
+      for (const snapshot of table.relationships) {
+        const { id, fkTableId, pkTableId } = snapshot.relationship;
+        if (edges.has(id) || !snapshots[fkTableId] || !snapshots[pkTableId])
+          continue;
 
-  return validSnapshots.flatMap((snapshot) =>
-    snapshot.relationships
-      .filter((relSnapshot) => {
-        const { relationship } = relSnapshot;
-
-        if (
-          !tableIds.has(relationship.fkTableId) ||
-          !tableIds.has(relationship.pkTableId) ||
-          seenRelationshipIds.has(relationship.id)
-        ) {
-          return false;
+        let edge = cache.get(snapshot);
+        if (!edge) {
+          edge = convertRelationshipSnapshotToEdge(snapshot, controlPointDrag);
+          cache.set(snapshot, edge);
         }
-
-        seenRelationshipIds.add(relationship.id);
-        return true;
-      })
-      .map((relSnapshot) => convertRelationshipSnapshotToEdge(relSnapshot)),
-  );
-};
+        edges.set(id, edge);
+      }
+    }
+    return Array.from(edges.values());
+  };
+}
 
 export const findRelationshipById = (
   snapshots: Record<string, TableSnapshotResponse>,

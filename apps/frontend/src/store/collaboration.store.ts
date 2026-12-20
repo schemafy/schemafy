@@ -43,6 +43,9 @@ const CANVAS_EDIT_LOCK_TTL_MS = 10_000;
 const tablePreviewId = (sessionId: string, tableId: string) =>
   `${sessionId}:table-position:${tableId}`;
 
+const relationshipPreviewId = (sessionId: string, relationshipId: string) =>
+  `${sessionId}:relationship-extra:${relationshipId}`;
+
 export type RevisionSyncStatus = 'applied' | 'stale';
 
 export type ConnectionStatus =
@@ -65,7 +68,7 @@ export class CollaborationStore {
   connectionStatus: ConnectionStatus = 'disconnected';
   private canvasEditLocks = observable.map<
     string,
-    { ownerSessionId: string; timer: number; previewId?: string }
+    { ownerSessionId: string; timer: number; previewId: string }
   >({}, { deep: false });
   private canvasEditLockListeners = new Set<
     (message: ReceiveCanvasEditLock) => void
@@ -539,7 +542,7 @@ export class CollaborationStore {
     const lock = this.canvasEditLocks.get(key);
     if (!lock) return;
     window.clearTimeout(lock.timer);
-    if (lock.previewId) previewStore.removePreview(lock.previewId);
+    previewStore.removePreview(lock.previewId);
     this.canvasEditLocks.delete(key);
   }
 
@@ -577,7 +580,7 @@ export class CollaborationStore {
         previewId:
           target === 'TABLE_POSITION'
             ? tablePreviewId(ownerSessionId, resourceId)
-            : undefined,
+            : relationshipPreviewId(ownerSessionId, resourceId),
       });
     });
 
@@ -676,7 +679,10 @@ export class CollaborationStore {
   private handleRelationshipExtraPreviewMessage(
     message: ReceiveRelationshipExtraPreview,
   ) {
-    const previewId = `${message.sessionId}:relationship-extra:${message.relationshipId}`;
+    const previewId = relationshipPreviewId(
+      message.sessionId,
+      message.relationshipId,
+    );
 
     if (message.action === 'CLEAR') {
       previewStore.removePreview(previewId);
@@ -685,6 +691,10 @@ export class CollaborationStore {
 
     if (!message.extra) return;
 
+    const owner = this.getCanvasEditLockOwner(
+      'RELATIONSHIP_CONTROL_POINTS',
+      message.relationshipId,
+    );
     previewStore.addPreview({
       previewId,
       kind: 'RELATIONSHIP_EXTRA',
@@ -693,7 +703,7 @@ export class CollaborationStore {
       relationshipId: message.relationshipId,
       extra: message.extra,
       createdAt: Date.now(),
-      ttlMs: 2_000,
+      ttlMs: owner === message.sessionId ? null : 2_000,
     });
   }
 

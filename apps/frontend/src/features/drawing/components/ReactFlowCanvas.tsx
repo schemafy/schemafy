@@ -14,7 +14,7 @@ import {
   type Connection,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { collaborationStore } from '@/store/collaboration.store';
+import { useSelectedSchema } from '../contexts';
 import type { useTableDrag } from '../hooks/useTableDrag';
 import type { TableData } from '../types';
 import type { MemoData } from '@/features/memo/hooks/memo.helper';
@@ -100,6 +100,7 @@ const ReactFlowCanvasComponent = ({
   handleMouseMove,
   canEditProject,
 }: ReactFlowCanvasProps) => {
+  const { selectedSchemaId } = useSelectedSchema();
   const tableIds = useMemo(() => new Set(tables.map((t) => t.id)), [tables]);
   const memoIds = useMemo(() => new Set(memos.map((m) => m.id)), [memos]);
 
@@ -171,8 +172,6 @@ const ReactFlowCanvasComponent = ({
     (_, node, draggedNodes) => {
       if (!canEditProject || !tableIds.has(node.id)) return;
       if (draggedNodes.length > 1) return;
-      if (collaborationStore.getRemoteLockOwner('TABLE_POSITION', node.id))
-        return;
       tableDrag.start(node.id, node.position);
     },
     [canEditProject, tableDrag, tableIds],
@@ -217,7 +216,9 @@ const ReactFlowCanvasComponent = ({
       className="h-full w-full bg-schemafy-canvas"
     >
       <RelationshipMarker />
+      {/* Rebuild handle bounds after a schema load suspends the canvas. */}
       <ReactFlow
+        key={selectedSchemaId}
         nodes={localNodes}
         edges={relationships}
         onNodesChange={handleNodesChange}

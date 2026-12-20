@@ -1,4 +1,12 @@
-import { memo } from 'react';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipPortal,
+  TooltipTrigger,
+} from '@/components';
+import { observer } from 'mobx-react-lite';
+import { collaborationStore } from '@/store/collaboration.store';
+import { getRandomColor } from '@/features/collaboration/utils';
 import {
   BaseEdge,
   EdgeLabelRenderer,
@@ -13,7 +21,7 @@ import {
   resolveRelationshipAnchor,
 } from '../utils/anchorGeometry';
 
-export const CustomSmoothStepEdge = memo(
+export const CustomSmoothStepEdge = observer(
   ({
     id,
     source,
@@ -32,6 +40,16 @@ export const CustomSmoothStepEdge = memo(
     data,
     selected,
   }: EdgeProps<Edge<EdgeData>>) => {
+    const owner = collaborationStore.getRemoteLockOwner(
+      'RELATIONSHIP_CONTROL_POINTS',
+      id,
+    );
+    const editor = owner
+      ? collaborationStore.participants.get(owner)
+      : undefined;
+    const color = editor
+      ? getRandomColor(editor.userId)
+      : 'var(--color-schemafy-soft-blue)';
     const sourceNode = useInternalNode(source);
     const targetNode = useInternalNode(target);
     const sourceRect = getInternalNodeRect(sourceNode);
@@ -54,6 +72,8 @@ export const CustomSmoothStepEdge = memo(
       handleMouseDown,
     } = useControlPointDrag({
       id,
+      sourceId: source,
+      targetId: target,
       sourceX: sourceAnchor?.point.x ?? sourceX,
       sourceY: sourceAnchor?.point.y ?? sourceY,
       targetX: targetAnchor?.point.x ?? targetX,
@@ -64,6 +84,7 @@ export const CustomSmoothStepEdge = memo(
     });
 
     const renderHandle = (position: Point, handleIndex: number) => {
+      if (owner || !data?.controlPointDrag) return null;
       const isActive = draggingHandle === handleIndex;
       const isVisible = selected || isActive;
 
@@ -80,6 +101,7 @@ export const CustomSmoothStepEdge = memo(
             }}
             className="nodrag nopan"
             onMouseDown={handleMouseDown(handleIndex)}
+            onClick={(event) => event.stopPropagation()}
           >
             <div
               className={`
@@ -140,15 +162,35 @@ export const CustomSmoothStepEdge = memo(
       );
     };
 
+    const edge = (
+      <BaseEdge
+        path={path}
+        markerEnd={markerEnd}
+        markerStart={markerStart}
+        style={
+          owner
+            ? { ...style, stroke: color, strokeWidth: 2.5, strokeOpacity: 1 }
+            : style
+        }
+      />
+    );
+
     return (
       <>
-        <BaseEdge
-          path={path}
-          markerEnd={markerEnd}
-          markerStart={markerStart}
-          style={style}
-        />
-
+        {owner ? (
+          <Tooltip delayDuration={0} disableHoverableContent>
+            <TooltipTrigger asChild>
+              <g>{edge}</g>
+            </TooltipTrigger>
+            <TooltipPortal>
+              <TooltipContent>
+                {editor?.userName || 'Another editor'}
+              </TooltipContent>
+            </TooltipPortal>
+          </Tooltip>
+        ) : (
+          edge
+        )}
         {renderLabel()}
         {renderHandle(handle1Position, 1)}
         {handle2Position && renderHandle(handle2Position, 2)}

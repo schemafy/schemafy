@@ -1,13 +1,16 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useLayoutEffect } from 'react';
 import { useReactFlow, type Position } from '@xyflow/react';
-import type { CrossDirectionControlPoints, Point, EdgeData } from '../types';
+import type { ControlPointMove, Point, EdgeData } from '../types';
 import {
   isHorizontalPosition,
   calculateNewControlPoints,
   calculateEdgeGeometry,
 } from '../utils/edgePath';
+import { useLatest } from './useLatest';
 
 interface UseControlPointDragParams {
+  sourceId: string;
+  targetId: string;
   id: string;
   sourceX: number;
   sourceY: number;
@@ -20,6 +23,8 @@ interface UseControlPointDragParams {
 
 export const useControlPointDrag = ({
   id,
+  sourceId,
+  targetId,
   sourceX,
   sourceY,
   targetX,
@@ -30,8 +35,7 @@ export const useControlPointDrag = ({
 }: UseControlPointDragParams) => {
   const { screenToFlowPosition } = useReactFlow();
   const [draggingHandle, setDraggingHandle] = useState<number | null>(null);
-  const [dragControlPoints, setDragControlPoints] =
-    useState<CrossDirectionControlPoints | null>(null);
+  const drag = data?.controlPointDrag;
 
   const sourceIsHorizontal = isHorizontalPosition(sourcePosition);
   const targetIsHorizontal = isHorizontalPosition(targetPosition);
@@ -40,9 +44,8 @@ export const useControlPointDrag = ({
   const source: Point = { x: sourceX, y: sourceY };
   const target: Point = { x: targetX, y: targetY };
 
-  const effectiveData: EdgeData | undefined = dragControlPoints
-    ? { ...data!, ...dragControlPoints }
-    : data;
+  const points = data?.controlPointDraft?.position.points;
+  const effectiveData = data && points ? { ...data, ...points } : data;
 
   const { controlPoints, path, handle1Position, handle2Position } =
     calculateEdgeGeometry(
@@ -53,76 +56,54 @@ export const useControlPointDrag = ({
       effectiveData,
     );
 
-  const controlPointsRef = useRef(controlPoints);
-  const dataRef = useRef(data);
-  const screenToFlowPositionRef = useRef(screenToFlowPosition);
-  const isCrossDirectionRef = useRef(isCrossDirection);
-  const sourceIsHorizontalRef = useRef(sourceIsHorizontal);
-
-  controlPointsRef.current = controlPoints;
-  dataRef.current = data;
-  screenToFlowPositionRef.current = screenToFlowPosition;
-  isCrossDirectionRef.current = isCrossDirection;
-  sourceIsHorizontalRef.current = sourceIsHorizontal;
+  const geometry = useLatest({
+    controlPoints,
+    sourceIsHorizontal,
+    isCrossDirection,
+    screenToFlowPosition,
+  });
 
   const handleMouseDown = (handleIndex: number) => (e: React.MouseEvent) => {
+    if (!drag || e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     setDraggingHandle(handleIndex);
   };
 
-  useEffect(() => {
-    if (draggingHandle === null) return;
+  useLayoutEffect(() => {
+    if (draggingHandle === null || !drag) return;
 
-    let finalControlPoints: CrossDirectionControlPoints = {
-      ...controlPointsRef.current,
-    };
-    let hasDragged = false;
-
+    let move: ControlPointMove | undefined;
     const handleMouseMove = (e: MouseEvent) => {
-      hasDragged = true;
-      const flowPosition = screenToFlowPositionRef.current({
-        x: e.clientX,
-        y: e.clientY,
-      });
-
-      const newControlPoints = calculateNewControlPoints(
+      const {
+        screenToFlowPosition,
+        sourceIsHorizontal,
+        isCrossDirection,
+        controlPoints,
+      } = geometry.current;
+      const flowPosition = screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      const points = calculateNewControlPoints(
         flowPosition,
         draggingHandle,
-        isCrossDirectionRef.current,
-        sourceIsHorizontalRef.current,
-        finalControlPoints,
+        isCrossDirection,
+        sourceIsHorizontal,
+        move?.points ?? controlPoints,
       );
 
-      finalControlPoints = newControlPoints;
-      setDragControlPoints(newControlPoints);
-
-      const data = dataRef.current;
-      if (data && typeof data.onControlPointDrag === 'function') {
-        data.onControlPointDrag(
-          id,
-          newControlPoints.controlPoint1,
-          newControlPoints.controlPoint2,
-        );
-      }
+      const next = {
+        points,
+        handleIndex: draggingHandle,
+        isCrossDirection,
+        tableIds: [sourceId, targetId],
+      };
+      if (!move) drag.start(id, next);
+      else drag.move(id, next);
+      move = next;
     };
 
     const handleMouseUp = () => {
       setDraggingHandle(null);
-
-      if (!hasDragged) {
-        setDragControlPoints(null);
-        return;
-      }
-
-      const data = dataRef.current;
-      if (data && typeof data.onControlPointDragEnd === 'function') {
-        data.onControlPointDragEnd(
-          id,
-          finalControlPoints.controlPoint1,
-          finalControlPoints.controlPoint2,
-        );
-      }
+      if (move && drag.isDragging(id)) drag.stop(id, move);
     };
 
     document.body.style.userSelect = 'none';
@@ -130,17 +111,12 @@ export const useControlPointDrag = ({
     document.addEventListener('mouseup', handleMouseUp);
 
     return () => {
+      if (move) drag.cancelDrag(id);
       document.body.style.userSelect = '';
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [draggingHandle, id]);
-
-  useEffect(() => {
-    if (dragControlPoints && draggingHandle === null) {
-      setDragControlPoints(null);
-    }
-  }, [data?.controlPoint1, data?.controlPoint2]);
+  }, [draggingHandle, id, sourceId, targetId, drag, geometry]);
 
   const labelPosition: Point = isCrossDirection
     ? {
