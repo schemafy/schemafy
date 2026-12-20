@@ -95,6 +95,7 @@ function createController<T extends object>(
       position,
       dragging: true,
       lock: 'pending',
+      release: () => release(drag),
     };
     makeObservable(drag, { position: observable.ref });
     runInAction(() => active.set(id, drag));

@@ -33,7 +33,7 @@ export function useRelationshipDrag(
   schemaId: string,
   moveQueue: CanvasMoveQueue,
 ) {
-  const { mutateAsync: save } = useChangeRelationshipExtra();
+  const { mutateAsync: save } = useChangeRelationshipExtra(moveQueue);
   const updateAffectedTables = useUpdateAffectedTables();
 
   return useCanvasDrag<ControlPointMove>(schemaId, moveQueue, {

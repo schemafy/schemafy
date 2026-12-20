@@ -12,8 +12,8 @@ import type {
   ChangeTableMetaRequest,
   ChangeTableExtraRequest,
 } from '../api';
-import { syncCommittedRevision } from '../api/mutation-request';
-import { useErdCache, useUpdateAffectedTables } from './useErdCache';
+import type { CanvasMoveQueue } from '../utils/canvasMoveQueue';
+import { useCanvasMoveSuccess, useErdCache } from './useErdCache';
 
 export const useCreateTableWithExtra = (schemaId: string) => {
   const { syncAffectedTables } = useErdCache(schemaId);
@@ -60,9 +60,10 @@ export const useChangeTableMeta = (schemaId: string) => {
   });
 };
 
-export const useChangeTableExtra = () => {
-  const updateAffectedTables = useUpdateAffectedTables();
+export const useChangeTableExtra = (moveQueue: CanvasMoveQueue) => {
+  const onSuccess = useCanvasMoveSuccess(moveQueue);
   return useMutation({
+    networkMode: 'always',
     mutationFn: ({
       schemaId,
       tableId,
@@ -72,10 +73,7 @@ export const useChangeTableExtra = () => {
       tableId: string;
       data: ChangeTableExtraRequest;
     }) => changeTableExtra(tableId, data, schemaId),
-    onSuccess: (result, { schemaId }) => {
-      syncCommittedRevision(schemaId, result);
-      return updateAffectedTables(schemaId, result.affectedTableIds);
-    },
+    onSuccess,
   });
 };
 

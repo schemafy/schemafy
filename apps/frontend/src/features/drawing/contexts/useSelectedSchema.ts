@@ -1,6 +1,9 @@
 import { createContext, useContext } from 'react';
 
+import type { CanvasMoveQueue } from '../utils/canvasMoveQueue';
+
 interface SelectedSchemaContextType {
+  moveQueue: CanvasMoveQueue;
   projectId: string;
   dbVendorId: number;
   selectedSchemaId: string;

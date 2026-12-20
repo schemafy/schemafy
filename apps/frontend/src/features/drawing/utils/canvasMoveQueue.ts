@@ -1,4 +1,5 @@
 export type CanvasDrag = {
+  release: () => void;
   lock: 'pending' | 'held' | 'fallback';
 };
 
@@ -10,6 +11,19 @@ type PendingMove = {
 export class CanvasMoveQueue {
   private pending: PendingMove[] = [];
   private saving: CanvasDrag | null = null;
+  private awaitingResponse = false;
+
+  hasUnsavedMoves = () => this.pending.length > 0 || this.awaitingResponse;
+
+  markSaved() {
+    this.awaitingResponse = false;
+  }
+
+  discardPending() {
+    const discarded = new Set(this.pending.map(({ drag }) => drag));
+    this.pending = [];
+    discarded.forEach((drag) => drag.release());
+  }
 
   enqueue(drag: CanvasDrag, save: PendingMove['save']) {
     this.pending.push({ drag, save });
@@ -37,9 +51,11 @@ export class CanvasMoveQueue {
 
       this.pending.shift();
       this.saving = next.drag;
+      this.awaitingResponse = true;
       try {
         await next.save();
       } finally {
+        this.awaitingResponse = false;
         this.saving = null;
       }
     }

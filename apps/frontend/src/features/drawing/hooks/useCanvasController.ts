@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useKeyPress, useReactFlow } from '@xyflow/react';
 import { useRelationships } from './useRelationships';
 import { useTables } from './useTables';
-import { CanvasMoveQueue } from '../utils/canvasMoveQueue';
 import { useViewport } from './useViewport';
 import { useCanvasKeyboard } from './useCanvasKeyboard';
 import { useMemoContext } from '../../memo/hooks/useMemoStore';
@@ -18,7 +17,7 @@ import { useChatInputAnchor } from '@/features/collaboration/hooks/useChatInputA
 const CURSOR_THROTTLE_MS = 50;
 
 export const useCanvasController = (canEditProject: boolean) => {
-  const { projectId, selectedSchemaId } = useSelectedSchema();
+  const { projectId, selectedSchemaId, moveQueue } = useSelectedSchema();
   const { data: schemas } = useSchemas(projectId);
   useErdMutationSync(selectedSchemaId, projectId);
   const { screenToFlowPosition } = useReactFlow();
@@ -57,7 +56,6 @@ export const useCanvasController = (canEditProject: boolean) => {
 
   const schemaIds = useMemo(() => schemas?.map((s) => s.id) ?? [], [schemas]);
   const { handleMoveEnd } = useViewport(schemaIds);
-  const [moveQueue] = useState(() => new CanvasMoveQueue());
   const { tables, addTable, tableDrag, onNodesDelete } = useTables(
     canEditProject,
     moveQueue,
