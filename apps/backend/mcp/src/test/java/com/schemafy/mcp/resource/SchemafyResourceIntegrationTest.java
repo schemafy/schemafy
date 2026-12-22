@@ -116,7 +116,9 @@ import com.schemafy.core.project.domain.Workspace;
 import com.schemafy.core.project.domain.WorkspaceMember;
 import com.schemafy.core.project.domain.WorkspaceRole;
 import com.schemafy.core.project.domain.exception.ProjectErrorCode;
+import com.schemafy.core.user.application.port.in.GetUserByIdQuery;
 import com.schemafy.core.user.application.port.in.GetUserByIdUseCase;
+import com.schemafy.core.user.application.port.in.UserProfileResult;
 import com.schemafy.core.user.domain.User;
 import com.schemafy.mcp.common.security.McpRateLimiter;
 import com.schemafy.mcp.common.security.McpSecurityAuditLogger;
@@ -828,9 +830,21 @@ class SchemafyResourceIntegrationTest {
     @Bean
     @Primary
     GetUserByIdUseCase getUserByIdUseCase() {
-      return query -> "user-1".equals(query.userId())
-          ? Mono.just(User.signUp("user-1", "user-1@example.com", "Test User", "encoded"))
-          : Mono.empty();
+      return new GetUserByIdUseCase() {
+
+        @Override
+        public Mono<User> getUserById(GetUserByIdQuery query) {
+          return "user-1".equals(query.userId())
+              ? Mono.just(User.signUp("user-1", "user-1@example.com", "Test User", "encoded"))
+              : Mono.empty();
+        }
+
+        @Override
+        public Mono<UserProfileResult> getProfileById(GetUserByIdQuery query) {
+          return Mono.error(new UnsupportedOperationException());
+        }
+
+      };
     }
 
     @Bean
