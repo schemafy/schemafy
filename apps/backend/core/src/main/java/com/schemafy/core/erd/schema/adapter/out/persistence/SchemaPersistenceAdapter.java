@@ -47,7 +47,7 @@ class SchemaPersistenceAdapter implements
 
   @Override
   public Flux<Schema> findSchemasByProjectId(String projectId) {
-    return schemaRepository.findByProjectId(projectId)
+    return schemaRepository.findByProjectIdOrderByCreatedAtAscIdAsc(projectId)
         .map(schemaMapper::toDomain);
   }
 

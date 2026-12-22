@@ -1,14 +1,10 @@
 package com.schemafy.core.project.application.service;
 
-import java.util.List;
-
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.slf4j.LoggerFactory;
 
 import com.schemafy.core.common.exception.DomainException;
 import com.schemafy.core.project.application.port.in.AccessShareLinkQuery;
@@ -16,15 +12,12 @@ import com.schemafy.core.project.application.port.out.ProjectPort;
 import com.schemafy.core.project.application.port.out.ShareLinkPort;
 import com.schemafy.core.project.domain.Project;
 import com.schemafy.core.project.domain.ShareLink;
+import com.schemafy.core.project.domain.exception.ProjectErrorCode;
 import com.schemafy.core.project.domain.exception.ShareLinkErrorCode;
 
-import ch.qos.logback.classic.Logger;
-import ch.qos.logback.classic.spi.ILoggingEvent;
-import ch.qos.logback.core.read.ListAppender;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 
@@ -44,48 +37,26 @@ class AccessShareLinkServiceTest {
   @Mock
   private ShareLinkPort shareLinkPort;
 
-  private final ListAppender<ILoggingEvent> logAppender = new ListAppender<>();
-  private final Logger logger = (Logger) LoggerFactory.getLogger(AccessShareLinkService.class);
-
-  @AfterEach
-  void detachLogAppender() {
-    logger.detachAppender(logAppender);
-  }
-
   @Test
-  @DisplayName("프로젝트 조회 성공 후에만 공유 링크 접근 이벤트를 한 번 기록한다")
-  void logsAccessOnceAfterProjectLookupSucceeds() {
+  @DisplayName("활성 공유 링크로 프로젝트를 조회한다")
+  void returnsProjectForActiveLink() {
     given(shareLinkPort.findByCodeAndNotDeleted(SHARE_LINK_CODE))
         .willReturn(Mono.just(shareLink(true)));
-    given(projectPort.findByIdAndNotDeleted(PROJECT_ID)).willAnswer(invocation -> {
-      assertThat(accessLogs()).isEmpty();
-      return Mono.just(project());
-    });
-    attachLogAppender();
+    given(projectPort.findByIdAndNotDeleted(PROJECT_ID)).willReturn(Mono.just(project()));
 
     StepVerifier.create(service().accessShareLink(query(SHARE_LINK_CODE)))
         .expectNextMatches(project -> PROJECT_ID.equals(project.getId()))
         .verifyComplete();
-
-    assertThat(accessLogs()).singleElement().satisfies(event -> {
-      assertThat(event.getMessage())
-          .isEqualTo("event=share_link_access projectId={} shareLinkId={} ip={} userAgent={}");
-      assertThat(event.getArgumentArray())
-          .containsExactly(PROJECT_ID, SHARE_LINK_ID, "127.0.0.1", "test-agent");
-      assertThat(event.getFormattedMessage())
-          .doesNotContain("user-id", "actorId", "reason", SHARE_LINK_CODE, "/share/");
-    });
   }
 
   @Test
-  @DisplayName("비활성 또는 프로젝트 없는 공유 링크에는 접근 이벤트를 기록하지 않는다")
-  void doesNotLogAccessForInactiveLinkOrMissingProject() {
-    attachLogAppender();
+  @DisplayName("비활성이거나 프로젝트가 없는 공유 링크는 거부한다")
+  void rejectsInactiveLinkOrMissingProject() {
     given(shareLinkPort.findByCodeAndNotDeleted(INACTIVE_SHARE_LINK_CODE))
         .willReturn(Mono.just(shareLink(false)));
 
     StepVerifier.create(service().accessShareLink(query(INACTIVE_SHARE_LINK_CODE)))
-        .expectError()
+        .expectErrorMatches(DomainException.hasErrorCode(ShareLinkErrorCode.INVALID_LINK))
         .verify();
 
     given(shareLinkPort.findByCodeAndNotDeleted(MISSING_PROJECT_SHARE_LINK_CODE))
@@ -93,10 +64,8 @@ class AccessShareLinkServiceTest {
     given(projectPort.findByIdAndNotDeleted(PROJECT_ID)).willReturn(Mono.empty());
 
     StepVerifier.create(service().accessShareLink(query(MISSING_PROJECT_SHARE_LINK_CODE)))
-        .expectError()
+        .expectErrorMatches(DomainException.hasErrorCode(ProjectErrorCode.NOT_FOUND))
         .verify();
-
-    assertThat(accessLogs()).isEmpty();
   }
 
   @Test
@@ -113,19 +82,8 @@ class AccessShareLinkServiceTest {
     return new AccessShareLinkService(shareLinkPort, new ShareLinkHelper(projectPort));
   }
 
-  private void attachLogAppender() {
-    logAppender.start();
-    logger.addAppender(logAppender);
-  }
-
-  private List<ILoggingEvent> accessLogs() {
-    return logAppender.list.stream()
-        .filter(event -> event.getMessage().startsWith("event=share_link_access"))
-        .toList();
-  }
-
   private AccessShareLinkQuery query(String code) {
-    return new AccessShareLinkQuery(code, "user-id", "127.0.0.1", "test-agent");
+    return new AccessShareLinkQuery(code);
   }
 
   private ShareLink shareLink(boolean active) {

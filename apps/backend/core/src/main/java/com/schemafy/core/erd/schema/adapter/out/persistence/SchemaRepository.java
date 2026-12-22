@@ -8,7 +8,7 @@ import reactor.core.publisher.Mono;
 
 interface SchemaRepository extends ReactiveCrudRepository<SchemaEntity, String> {
 
-  Flux<SchemaEntity> findByProjectId(String projectId);
+  Flux<SchemaEntity> findByProjectIdOrderByCreatedAtAscIdAsc(String projectId);
 
   @Query("""
       SELECT EXISTS(
