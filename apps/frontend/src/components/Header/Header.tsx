@@ -1,4 +1,4 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useMatch } from '@tanstack/react-router';
 import { cn } from '@/lib';
 import { logoImg } from '@/assets';
 import { authStore } from '@/store/auth.store';
@@ -13,13 +13,28 @@ export const Header = observer(
   ({ isCanvasPage }: { isCanvasPage: boolean }) => {
     const { isAuthLoading, accessToken, user, isInitialized } = authStore;
 
+    const isSharePage = !!useMatch({
+      from: '/share/$code',
+      shouldThrow: false,
+    });
+
     const contents = useMemo(() => {
       if (isCanvasPage) return <CanvasHeader />;
       if (isAuthLoading || !isInitialized)
         return <LoadingSpinner className="h-5 w-5" />;
-      if (accessToken && user) return <DashboardHeader />;
+      if (accessToken && user) {
+        if (isSharePage) return <Link to="/workspace">Projects</Link>;
+        return <DashboardHeader />;
+      }
       return <LandingHeader />;
-    }, [isCanvasPage, isAuthLoading, accessToken, user, isInitialized]);
+    }, [
+      isCanvasPage,
+      isSharePage,
+      isAuthLoading,
+      accessToken,
+      user,
+      isInitialized,
+    ]);
 
     return (
       <header className="sticky top-0 z-50 flex w-full justify-center border-b border-schemafy-glass-border bg-schemafy-panel/90 backdrop-blur-xl">

@@ -9,6 +9,10 @@ import { Layout } from '@/components';
 import { NotFoundPage, SettingsPage } from '@/pages';
 import type { AuthStore } from '@/store/auth.store';
 import { ensureAuthInitialized } from '@/features/auth/lib/auth-bootstrap';
+import { projectKeys } from '@/features/project/hooks/query-keys';
+import { resolveShareAccess } from '@/features/project/lib/resolveShareAccess';
+import { SharePage, ShareError } from '@/pages/SharePage';
+import { LoadingState } from '@/components/Loading';
 import { lazy } from 'react';
 
 const LandingPage = lazy(() =>
@@ -50,6 +54,7 @@ export interface RouterContext {
 type SignInSearch = {
   oauthError: string | null;
   authRequired?: boolean;
+  shareCode?: string;
 };
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
@@ -69,6 +74,8 @@ const signinRoute = createRoute({
   validateSearch: (search: Record<string, unknown>): SignInSearch => ({
     oauthError:
       typeof search.oauthError === 'string' ? search.oauthError : null,
+    shareCode:
+      typeof search.shareCode === 'string' ? search.shareCode : undefined,
     authRequired:
       search.authRequired === true || search.authRequired === 'true'
         ? true
@@ -118,6 +125,34 @@ const settingsRoute = createRoute({
   component: SettingsPage,
 });
 
+const shareRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/share/$code',
+  preload: false,
+  beforeLoad: async ({ params, context, abortController }) => {
+    const access = await resolveShareAccess(
+      params.code,
+      abortController.signal,
+    );
+    if (access.project) {
+      context.queryClient.setQueryData(
+        projectKeys.detail(access.project.id),
+        access.project,
+      );
+      throw redirect({
+        to: '/project/$projectId',
+        params: { projectId: access.project.id },
+        replace: true,
+      });
+    }
+    return { share: access.link };
+  },
+  pendingMs: 200,
+  pendingComponent: LoadingState,
+  errorComponent: ShareError,
+  component: SharePage,
+});
+
 const projectRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/project/$projectId',
@@ -132,6 +167,7 @@ const routeTree = rootRoute.addChildren([
   oauthCallbackRoute,
   workspaceRoute,
   settingsRoute,
+  shareRoute,
   projectRoute,
 ]);
 

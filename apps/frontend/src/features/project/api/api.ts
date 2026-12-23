@@ -1,4 +1,8 @@
-import { apiClient, type PageResponse } from '@/lib/api';
+import {
+  apiClient,
+  type PageResponse,
+  type RequestConfigWithMeta,
+} from '@/lib/api';
 import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
@@ -49,9 +53,11 @@ export const getMySharedProjects = async (
 
 export const getProject = async (
   projectId: string,
+  config?: RequestConfigWithMeta,
 ): Promise<ProjectResponse> => {
   const response = await apiClient.get<ProjectResponse>(
     `/projects/${projectId}`,
+    config,
   );
   return response.data;
 };

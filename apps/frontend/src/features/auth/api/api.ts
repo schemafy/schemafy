@@ -85,7 +85,7 @@ export const refreshToken = async (
         );
         return handleTokenResponse(response);
       } catch (error) {
-        clearAuthSession();
+        clearAuthSession(error);
         throw error;
       } finally {
         refreshPromise = null;

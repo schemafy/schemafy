@@ -14,6 +14,25 @@ interface QueryStateBoundaryProps<TData> {
   children: (data: TData) => ReactNode;
 }
 
+export const QueryErrorState = ({
+  message,
+  onRetry,
+}: {
+  message: string;
+  onRetry?: () => void;
+}) => {
+  return (
+    <div className="flex w-full min-h-full flex-col justify-center items-center gap-3">
+      <p className="text-sm text-schemafy-dark-gray">{message}</p>
+      {onRetry && (
+        <Button variant="secondary" size="sm" onClick={onRetry}>
+          Retry
+        </Button>
+      )}
+    </div>
+  );
+};
+
 export const QueryStateBoundary = <TData,>({
   data,
   isPending,
@@ -30,16 +49,7 @@ export const QueryStateBoundary = <TData,>({
   }
 
   if (isError || data === undefined) {
-    return (
-      <div className="flex w-full min-h-full flex-col justify-center items-center gap-3">
-        <p className="text-sm text-schemafy-dark-gray">{errorMessage}</p>
-        {onRetry && (
-          <Button variant="secondary" size="sm" onClick={onRetry}>
-            Retry
-          </Button>
-        )}
-      </div>
-    );
+    return <QueryErrorState message={errorMessage} onRetry={onRetry} />;
   }
 
   if (isEmpty?.(data)) {

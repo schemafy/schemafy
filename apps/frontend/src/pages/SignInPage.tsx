@@ -7,7 +7,9 @@ import { notifyAuthRequired } from '@/lib/api/error-handler';
 
 export const SignInPage = () => {
   const navigate = useNavigate();
-  const { oauthError, authRequired } = useSearch({ from: '/signin' });
+  const { oauthError, authRequired, shareCode } = useSearch({
+    from: '/signin',
+  });
   const hasHandledAuthRequired = useRef(false);
 
   useEffect(() => {
@@ -18,9 +20,9 @@ export const SignInPage = () => {
     void navigate({
       to: '/signin',
       replace: true,
-      search: { oauthError },
+      search: { oauthError, shareCode },
     });
-  }, [authRequired, navigate, oauthError]);
+  }, [authRequired, navigate, oauthError, shareCode]);
 
   return (
     <div className="relative flex min-h-[calc(100vh-4.25rem)] w-full items-center justify-center overflow-hidden px-4 py-8 sm:px-6 lg:px-8">
@@ -64,7 +66,7 @@ export const SignInPage = () => {
               Continue to your database design workspace.
             </p>
           </div>
-          <SignInForm oauthError={oauthError} />
+          <SignInForm oauthError={oauthError} shareCode={shareCode} />
           <div className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1 pb-2 pt-4">
             <p className="font-body-sm text-schemafy-dark-gray">
               Don't have an account?
