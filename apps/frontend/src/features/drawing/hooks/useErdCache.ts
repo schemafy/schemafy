@@ -77,10 +77,19 @@ export const useErdCache = (schemaId: string) => {
     [schemaId, queryClient, updateAffectedTables],
   );
 
-  const resyncSchemaSnapshots = useCallback(() => {
-    queryClient.invalidateQueries({
-      queryKey: erdKeys.schemaSnapshots(schemaId),
-    });
+  const resyncSchemaSnapshots = useCallback(async () => {
+    const queryKey = erdKeys.schemaSnapshots(schemaId);
+
+    await queryClient.invalidateQueries(
+      { queryKey, refetchType: 'all' },
+      { cancelRefetch: false },
+    );
+
+    const state = queryClient.getQueryState<SchemaSnapshotsResponse>(queryKey);
+
+    if (!state?.data || state.status === 'error') return null;
+
+    return state.data.currentRevision;
   }, [schemaId, queryClient]);
 
   const syncAffectedTables = useCallback(
