@@ -364,6 +364,43 @@ test.describe('터치', () => {
   });
 });
 
+test('다른 편집자의 이동 이벤트 하나를 놓치면 다음 이동 때 스키마를 다시 동기화한다', async ({
+  page,
+  browser,
+  diagram,
+}) => {
+  const bob = await browser.newPage();
+  try {
+    await diagram.invite(bob);
+    let dropped = false;
+    await bob.routeWebSocket('**/ws/collaboration*', (socket) => {
+      const server = socket.connectToServer();
+      server.onMessage((data) => {
+        if (!dropped && JSON.parse(data.toString()).type === 'ERD_MUTATED') {
+          dropped = true;
+          return;
+        }
+        socket.send(data);
+      });
+    });
+    await openCanvas(page, diagram.projectId);
+    await openCanvas(bob, diagram.projectId);
+    const user = table(page, 'User');
+    const remoteUser = table(bob, 'User');
+    const initial = await left(remoteUser);
+    await drag(user, 60);
+    await expect.poll(() => dropped).toBe(true);
+    await expect.poll(() => left(remoteUser)).toEqual(initial);
+
+    const resynced = bob.waitForResponse('**/schemas/*/snapshots');
+    await drag(table(page, 'Orders'), 60);
+    expect((await resynced).ok()).toBeTruthy();
+    await expect.poll(() => left(remoteUser)).toEqual(await left(user));
+  } finally {
+    await bob.close();
+  }
+});
+
 for (const delayedClose of [false, true]) {
   test(
     delayedClose
@@ -424,9 +461,11 @@ for (const delayedClose of [false, true]) {
         '**/tables/' + diagram.orders + '/extra',
         { timeout: 12000 },
       );
+      const resynced = page.waitForResponse('**/schemas/*/snapshots');
       await disconnect!();
       await snapshot.continue();
       const response = await saved;
+      expect((await resynced).ok()).toBeTruthy();
       expect(response.ok()).toBeTruthy();
       if (delayedClose) expect(rejectedOwner).toEqual(original);
       expect(sessionId).not.toEqual(original);
