@@ -69,8 +69,14 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
     };
 
     const unsubscribe = collaborationStore.onErdMutated((event, syncStatus) => {
-      if (event.schemaId !== schemaId) return;
       if (syncStatus === 'stale') return;
+      if (event.schemaId !== schemaId) {
+        void queryClient.invalidateQueries({
+          queryKey: erdKeys.schemaSnapshots(event.schemaId),
+          refetchType: 'none',
+        });
+        return;
+      }
 
       if (event.affectedTableIds.length > 0) {
         const snapshots = queryClient.getQueryData<SchemaSnapshotsResponse>(

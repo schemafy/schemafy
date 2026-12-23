@@ -364,6 +364,49 @@ test.describe('터치', () => {
   });
 });
 
+test('다른 스키마를 보는 동안 발생한 이동은 복귀할 때 한 번만 조회한다', async ({
+  page,
+  browser,
+  diagram,
+}) => {
+  const bob = await browser.newPage();
+  try {
+    await diagram.invite(bob);
+    await openCanvas(page, diagram.projectId);
+    await openCanvas(bob, diagram.projectId);
+    const remoteUser = table(bob, 'User');
+    const initial = await left(remoteUser);
+    const selector = bob.getByLabel('Expand schemas');
+    await selector.click();
+    await bob.getByRole('button', { name: 'New Schema' }).click();
+    const input = bob.getByPlaceholder('Schema name');
+    await input.fill('other');
+    await input.press('Enter');
+    await expect(selector).toHaveText('other');
+    await expect(remoteUser).toHaveCount(0);
+
+    let snapshots = 0;
+    bob.on('request', (request) => {
+      if (request.url().endsWith('/snapshots')) snapshots++;
+    });
+    const user = table(page, 'User');
+    for (const distance of [60, 40]) {
+      await drag(user, distance);
+      await expect(page.locator('button:has(.lucide-undo-2)')).toBeEnabled();
+    }
+    const dropped = await left(user);
+    expect(dropped).toBeGreaterThan(initial);
+    expect(snapshots).toBe(0);
+
+    await selector.click();
+    await bob.getByText('demo', { exact: true }).click();
+    await expect.poll(() => left(remoteUser)).toEqual(dropped);
+    expect(snapshots).toBe(1);
+  } finally {
+    await bob.close();
+  }
+});
+
 test('다른 편집자의 이동 이벤트 하나를 놓치면 다음 이동 때 스키마를 다시 동기화한다', async ({
   page,
   browser,
