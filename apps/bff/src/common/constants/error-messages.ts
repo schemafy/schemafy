@@ -95,6 +95,10 @@ const ErrorMessages: Record<string, ErrorInfo> = {
   VALIDATION_ERROR: SOMETHING_WENT_WRONG,
 
   SCHEMA_NOT_FOUND: notFound(),
+  DDL_INVALID_VALUE: CHECK_INPUT,
+  DDL_UNSUPPORTED_VENDOR: CHECK_INPUT,
+  DDL_TABLE_NOT_FOUND: notFound(),
+  DDL_COLUMN_NOT_FOUND: notFound(),
   TABLE_NOT_FOUND: notFound(),
   COLUMN_NOT_FOUND: notFound(),
   CONSTRAINT_NOT_FOUND: notFound(),
@@ -210,6 +214,22 @@ const ErrorMessages: Record<string, ErrorInfo> = {
   },
   PROJECT_INVITATION_TYPE_MISMATCH: {
     category: ErrorCategory.USER_FEEDBACK,
+  },
+
+  OPERATION_NOT_FOUND: {
+    category: ErrorCategory.SILENT,
+  },
+  OPERATION_SUPERSEDED: {
+    category: ErrorCategory.SILENT,
+  },
+  OPERATION_ALREADY_UNDONE: {
+    category: ErrorCategory.SILENT,
+  },
+  OPERATION_REDO_NOT_ELIGIBLE: {
+    category: ErrorCategory.SILENT,
+  },
+  OPERATION_UNSUPPORTED: {
+    category: ErrorCategory.SILENT,
   },
 
   SHARE_LINK_NOT_FOUND: notFound(),

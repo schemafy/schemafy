@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { CheckCircle2, Database, GitBranch, KeyRound } from 'lucide-react';
 import { ButtonLink } from '@/components';
 import { SignInForm } from '@/features/auth';
@@ -10,12 +10,10 @@ export const SignInPage = () => {
   const { oauthError, authRequired, shareCode } = useSearch({
     from: '/signin',
   });
-  const hasHandledAuthRequired = useRef(false);
 
   useEffect(() => {
-    if (!authRequired || hasHandledAuthRequired.current) return;
+    if (!authRequired) return;
 
-    hasHandledAuthRequired.current = true;
     notifyAuthRequired();
     void navigate({
       to: '/signin',

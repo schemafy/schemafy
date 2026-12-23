@@ -1,18 +1,24 @@
 import {
   useState,
   useEffect,
-  useRef,
   useCallback,
   useMemo,
+  createContext,
+  useContext,
   Suspense,
   type ReactNode,
 } from 'react';
 import { TriangleAlert, RotateCcw } from 'lucide-react';
-import { QueryErrorResetBoundary } from '@tanstack/react-query';
+import {
+  QueryErrorResetBoundary,
+  useIsMutating,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { ErrorBoundary, LoadingState } from '@/components';
 import { SelectedSchemaContext } from './useSelectedSchema';
 import { useSchemas } from '../hooks/useSchemas';
 import { useCreateSchema } from '../hooks/useSchemaMutations';
+import { erdKeys } from '../hooks/query-keys';
 import { reportUnexpectedError } from '@/lib';
 
 const getStorageKey = (projectId: string) => `selectedSchemaId_${projectId}`;
@@ -42,8 +48,18 @@ const SchemaError = ({ onRetry }: { onRetry: () => void }) => (
 interface SelectedSchemaProviderProps {
   children: ReactNode;
   projectId: string;
-  dbVendorId: number;
+  dbVendorId: number | undefined;
 }
+
+interface SchemaReadiness {
+  isReady: boolean;
+  hasError: boolean;
+  onRetry: () => void;
+}
+
+const SchemaReadinessContext = createContext<SchemaReadiness | undefined>(
+  undefined,
+);
 
 export const SelectedSchemaProvider = ({
   children,
@@ -51,7 +67,7 @@ export const SelectedSchemaProvider = ({
   dbVendorId,
 }: SelectedSchemaProviderProps) => {
   const storageKey = getStorageKey(projectId);
-  const initializationAttempted = useRef(false);
+  const queryClient = useQueryClient();
 
   const [selectedSchemaId, setSelectedSchemaIdState] = useState<string | null>(
     () => {
@@ -72,9 +88,19 @@ export const SelectedSchemaProvider = ({
     isLoading: isSchemasLoading,
     isError: isSchemasError,
     refetch: refetchSchemas,
-  } = useSchemas(projectId);
-  const { mutate: createSchema, isError: isCreateSchemaError } =
-    useCreateSchema(projectId);
+  } = useSchemas(projectId, dbVendorId !== undefined);
+  const {
+    mutate: createSchema,
+    isError: isCreateSchemaError,
+    isIdle: isCreateSchemaIdle,
+    isPending: isCreateSchemaPending,
+    reset: resetCreateSchema,
+  } = useCreateSchema(projectId);
+  // A previous provider instance may still own an in-flight create; subscribe
+  // so the empty list is re-evaluated once it settles.
+  const creatingSchemaCount = useIsMutating({
+    mutationKey: erdKeys.createSchemaMutation(projectId),
+  });
 
   const setSelectedSchemaId = useCallback(
     (schemaId: string | null) => {
@@ -95,20 +121,13 @@ export const SelectedSchemaProvider = ({
   );
 
   const createInitialSchema = useCallback(() => {
-    createSchema(
-      {
-        projectId,
-        name: 'schema1',
-      },
-      {
-        onSuccess: (response) => {
-          if (response?.data) {
-            setSelectedSchemaId(response.data.id);
-          }
-        },
-      },
-    );
-  }, [createSchema, projectId, setSelectedSchemaId]);
+    const isAlreadyCreating = queryClient.isMutating({
+      mutationKey: erdKeys.createSchemaMutation(projectId),
+    });
+    if (isAlreadyCreating) return;
+
+    createSchema({ projectId, name: 'schema1' });
+  }, [queryClient, createSchema, projectId]);
 
   const activeSchemaId = useMemo(() => {
     if (!schemas || schemas.length === 0) return null;
@@ -119,70 +138,105 @@ export const SelectedSchemaProvider = ({
     return selectedSchema?.id ?? schemas[0].id;
   }, [schemas, selectedSchemaId]);
 
-  useEffect(() => {
-    if (isSchemasLoading || !schemas) return;
+  const activeSchema = useMemo(
+    () => schemas?.find((schema) => schema.id === activeSchemaId) ?? null,
+    [activeSchemaId, schemas],
+  );
 
-    if (schemas.length === 0) {
-      if (selectedSchemaId !== null) {
-        setSelectedSchemaId(null);
-      }
-      if (!initializationAttempted.current) {
-        initializationAttempted.current = true;
-        createInitialSchema();
+  useEffect(() => {
+    if (dbVendorId === undefined || isSchemasLoading || !schemas) return;
+    if (selectedSchemaId !== activeSchemaId) {
+      setSelectedSchemaId(activeSchemaId);
+    }
+  }, [
+    dbVendorId,
+    isSchemasLoading,
+    schemas,
+    selectedSchemaId,
+    activeSchemaId,
+    setSelectedSchemaId,
+  ]);
+
+  const needsInitialSchema =
+    dbVendorId !== undefined && !isSchemasLoading && schemas?.length === 0;
+
+  useEffect(() => {
+    if (!needsInitialSchema) {
+      if (!isCreateSchemaIdle && !isCreateSchemaPending) {
+        resetCreateSchema();
       }
       return;
     }
 
-    initializationAttempted.current = false;
-
-    if (activeSchemaId && selectedSchemaId !== activeSchemaId) {
-      setSelectedSchemaId(activeSchemaId);
+    if (isCreateSchemaIdle && creatingSchemaCount === 0) {
+      createInitialSchema();
     }
   }, [
-    activeSchemaId,
-    selectedSchemaId,
-    schemas,
-    isSchemasLoading,
+    needsInitialSchema,
+    isCreateSchemaIdle,
+    isCreateSchemaPending,
+    creatingSchemaCount,
+    resetCreateSchema,
     createInitialSchema,
-    setSelectedSchemaId,
   ]);
 
   const contextValue = useMemo(
-    () => ({
-      projectId,
-      dbVendorId,
-      selectedSchemaId: activeSchemaId as string,
-      setSelectedSchemaId,
-    }),
-    [projectId, dbVendorId, activeSchemaId, setSelectedSchemaId],
+    () =>
+      activeSchemaId && dbVendorId !== undefined
+        ? {
+            projectId,
+            dbVendorId,
+            selectedSchemaId: activeSchemaId,
+            selectedSchemaName: activeSchema?.name ?? '',
+            setSelectedSchemaId,
+          }
+        : undefined,
+    [projectId, dbVendorId, activeSchemaId, activeSchema, setSelectedSchemaId],
   );
 
-  if (!activeSchemaId && (isSchemasError || isCreateSchemaError)) {
-    return (
-      <SchemaError
-        onRetry={isSchemasError ? () => refetchSchemas() : createInitialSchema}
-      />
-    );
-  }
-
-  if (isSchemasLoading || !activeSchemaId) {
-    return <SchemaLoading />;
-  }
-
   return (
-    <SelectedSchemaContext.Provider value={contextValue}>
-      <QueryErrorResetBoundary>
-        {({ reset }) => (
-          <ErrorBoundary
-            onReset={reset}
-            fallback={({ resetErrorBoundary }) => (
-              <SchemaError onRetry={resetErrorBoundary} />
-            )}
-          >
-            <Suspense fallback={<SchemaLoading />}>{children}</Suspense>
-          </ErrorBoundary>
-        )}
-      </QueryErrorResetBoundary>
-    </SelectedSchemaContext.Provider>
+    <SchemaReadinessContext.Provider
+      value={{
+        isReady: Boolean(contextValue) && !isSchemasLoading,
+        hasError: !activeSchemaId && (isSchemasError || isCreateSchemaError),
+        onRetry: isSchemasError
+          ? () => {
+              void refetchSchemas();
+            }
+          : createInitialSchema,
+      }}
+    >
+      <SelectedSchemaContext.Provider value={contextValue}>
+        {children}
+      </SelectedSchemaContext.Provider>
+    </SchemaReadinessContext.Provider>
+  );
+};
+
+export const SelectedSchemaBoundary = ({
+  children,
+}: {
+  children: ReactNode;
+}) => {
+  const readiness = useContext(SchemaReadinessContext);
+  if (!readiness)
+    throw new Error(
+      'SelectedSchemaBoundary must be used within a SelectedSchemaProvider',
+    );
+  if (readiness.hasError) return <SchemaError onRetry={readiness.onRetry} />;
+  if (!readiness.isReady) return <SchemaLoading />;
+  return (
+    <QueryErrorResetBoundary>
+      {({ reset }) => (
+        <ErrorBoundary
+          onReset={reset}
+          fallback={({ resetErrorBoundary }) => (
+            <SchemaError onRetry={resetErrorBoundary} />
+          )}
+        >
+          <Suspense fallback={<SchemaLoading />}>{children}</Suspense>
+        </ErrorBoundary>
+      )}
+    </QueryErrorResetBoundary>
   );
 };

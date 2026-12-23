@@ -1,4 +1,4 @@
-import { isAxiosError } from 'axios';
+import { isAxiosError, isCancel } from 'axios';
 import { toast } from 'sonner';
 import { ErrorCategory, type ApiError, type ErrorResponseData } from './types';
 import { getErrorMessage } from './error-messages';
@@ -20,13 +20,29 @@ const extractCode = (data: ErrorResponseData): string | undefined => {
   return data.reason;
 };
 
+export const getApiErrorMessage = (error: unknown): string => {
+  if (!isAxiosError<ErrorResponseData>(error)) {
+    return getErrorMessage('').message;
+  }
+
+  const errorData = error.response?.data;
+  if (!errorData) {
+    return getErrorMessage('NETWORK_ERROR').message;
+  }
+
+  return getErrorMessage(extractCode(errorData) ?? '').message;
+};
+
 const AUTH_REQUIRED_CODES = new Set([
   'AUTH_AUTHENTICATION_REQUIRED',
   'UNAUTHORIZED',
 ]);
+const AUTH_REQUIRED_TOAST_ID = 'auth-required';
 
 export const notifyAuthRequired = () => {
-  toast.info('Please sign in to continue.');
+  toast.info('Please sign in to continue.', {
+    id: AUTH_REQUIRED_TOAST_ID,
+  });
 };
 
 const notifyAutoHandledError = (code: string | undefined, message: string) => {
@@ -43,7 +59,7 @@ export const handleApiError = (
 ): Promise<never> => {
   const { suppressToast = false } = options;
 
-  if (!isAxiosError<ErrorResponseData>(error)) {
+  if (isCancel(error) || !isAxiosError<ErrorResponseData>(error)) {
     return Promise.reject(error);
   }
 

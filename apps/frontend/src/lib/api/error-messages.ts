@@ -154,6 +154,25 @@ export const ERROR_MESSAGES: Record<string, ErrorMessageInfo> = {
     message: 'Unsupported database type.',
     category: ErrorCategory.USER_FEEDBACK,
   },
+  DDL_INVALID_VALUE: {
+    message:
+      'This schema cannot be exported. Check the table and column settings.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  DDL_UNSUPPORTED_VENDOR: {
+    message: 'DDL export is not supported for this database.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  DDL_TABLE_NOT_FOUND: {
+    message:
+      'A table required for export could not be found. Refresh and try again.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  DDL_COLUMN_NOT_FOUND: {
+    message:
+      'A column required for export could not be found. Refresh and try again.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
   MEMO_NOT_FOUND: notFound('Memo'),
   MEMO_COMMENT_NOT_FOUND: notFound('Comment'),
 
@@ -322,6 +341,27 @@ export const ERROR_MESSAGES: Record<string, ErrorMessageInfo> = {
   },
   SHARE_LINK_INVALID_EXPIRATION: {
     message: 'Expiration date must be in the future.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+
+  OPERATION_NOT_FOUND: {
+    message: 'Operation not found. It may have been removed.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  OPERATION_SUPERSEDED: {
+    message: 'Operation has been superseded by newer changes.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  OPERATION_ALREADY_UNDONE: {
+    message: 'Operation has already been undone.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  OPERATION_REDO_NOT_ELIGIBLE: {
+    message: 'Operation is not eligible for redo.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  OPERATION_UNSUPPORTED: {
+    message: 'This operation type is not supported.',
     category: ErrorCategory.USER_FEEDBACK,
   },
 
