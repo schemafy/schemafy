@@ -8,7 +8,18 @@ export const Layout = () => {
     select: (state) => state.location.pathname,
   });
   const isCanvasPage = pathname.startsWith('/project/');
+  const isSharePage = pathname.startsWith('/share/');
   const isWorkspacePage = pathname.startsWith('/workspace');
+
+  if (isSharePage) {
+    return (
+      <div className="layout flex h-dvh w-full flex-col bg-schemafy-bg">
+        <Outlet />
+      </div>
+    );
+  }
+
+  const showFooter = !isCanvasPage && !isWorkspacePage;
 
   return (
     <div
@@ -21,12 +32,12 @@ export const Layout = () => {
       <main
         className={cn(
           'flex-grow min-h-0 w-full flex',
-          !isCanvasPage && !isWorkspacePage && 'max-w-[1120px]',
+          showFooter && 'max-w-[1120px]',
         )}
       >
         <Outlet />
       </main>
-      {!isCanvasPage && !isWorkspacePage && <Footer />}
+      {showFooter && <Footer />}
     </div>
   );
 };

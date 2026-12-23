@@ -9,10 +9,10 @@ import { Layout } from '@/components';
 import { NotFoundPage, SettingsPage } from '@/pages';
 import type { AuthStore } from '@/store/auth.store';
 import { ensureAuthInitialized } from '@/features/auth/lib/auth-bootstrap';
+import { publicShareQueries } from '@/features/project/hooks/public-share-queries';
 import { projectKeys } from '@/features/project/hooks/query-keys';
 import { resolveShareAccess } from '@/features/project/lib/resolveShareAccess';
-import { SharePage, ShareError } from '@/pages/SharePage';
-import { LoadingState } from '@/components/Loading';
+import { SharePage, ShareError, SharePending } from '@/pages/SharePage';
 import { lazy } from 'react';
 
 const LandingPage = lazy(() =>
@@ -147,8 +147,11 @@ const shareRoute = createRoute({
     }
     return { share: access.link };
   },
+  loader: ({ context, params }) =>
+    context.queryClient.fetchQuery(publicShareQueries.erd(params.code)),
+  gcTime: 0,
   pendingMs: 200,
-  pendingComponent: LoadingState,
+  pendingComponent: SharePending,
   errorComponent: ShareError,
   component: SharePage,
 });

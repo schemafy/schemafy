@@ -36,7 +36,7 @@ export const ReadOnlyErdCanvas = ({
       <RelationshipMarker />
       <ReactFlow
         key={schemaId}
-        nodes={nodes}
+        defaultNodes={nodes}
         edges={edges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
