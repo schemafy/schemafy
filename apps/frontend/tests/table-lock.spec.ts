@@ -30,6 +30,17 @@ async function selectControlPoint(page: Page) {
   return page.locator('.schemafy-edge-control').first();
 }
 
+async function holdSnapshot(page: Page) {
+  let capture: (route: Route) => void;
+  const request = new Promise<Route>((resolve) => {
+    capture = resolve;
+  });
+  await page.route('**/tables/snapshots?*', (route) => capture(route), {
+    times: 1,
+  });
+  return { request };
+}
+
 async function holdFirstSave(page: Page) {
   let capture: (route: Route) => void;
   const first = new Promise<Route>((resolve) => {
@@ -75,9 +86,14 @@ test('다른 편집자의 이동은 잠금 해제 후에만 저장된다', async
     await page.mouse.move(box.x + 60, box.y + box.height / 2);
     await expect.poll(() => left(user)).toBeGreaterThan(initial);
     await drag(user, -70);
+    const { request } = await holdSnapshot(bob);
     const refreshed = bob.waitForResponse('**/tables/snapshots?*');
     await page.mouse.up();
     await expect(badge).toBeHidden();
+    const snapshot = await request;
+    const dropped = await left(aliceTable);
+    expect(await left(user)).toEqual(dropped);
+    await snapshot.continue();
     await refreshed;
     await expect.poll(() => left(user)).toEqual(await left(aliceTable));
     expect(saves).toEqual([]);
@@ -190,4 +206,59 @@ test('저장 충돌 시 같은 테이블의 후속 이동만 버리고 다른 �
   await page.reload();
   await expect.poll(() => left(user)).toEqual(start);
   await expect.poll(() => left(orders)).toEqual(end);
+});
+
+test('이동 저장 후 스냅샷을 기다리는 동안 테이블을 생성할 수 있다', async ({
+  page,
+  diagram,
+}) => {
+  await openCanvas(page, diagram.projectId);
+  const { request } = await holdSnapshot(page);
+  await drag(table(page, 'User'), 60);
+  const snapshot = await request;
+  try {
+    const created = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        response.url().endsWith('/tables'),
+    );
+    await page.keyboard.press('e');
+    await page
+      .locator('.react-flow__pane')
+      .click({ position: { x: 600, y: 480 } });
+    expect((await created).ok()).toBeTruthy();
+  } finally {
+    await snapshot.continue();
+  }
+});
+
+test('드래그 중인 테이블을 다른 편집자가 삭제하면 Undo가 다시 활성화된다', async ({
+  page,
+  diagram,
+  browser,
+}) => {
+  const bob = await browser.newPage();
+  try {
+    await diagram.invite(bob);
+    await openCanvas(page, diagram.projectId);
+    await openCanvas(bob, diagram.projectId);
+    const undo = page.locator('button:has(.lucide-undo-2)');
+    await drag(table(page, 'Orders'), 50);
+    await expect(undo).toBeEnabled();
+    const user = table(page, 'User');
+    await drag(user, 50, true);
+    await expect(
+      bob.getByRole('img', { name: 'Table position locked by Alice' }),
+    ).toBeVisible();
+    await bob
+      .locator('.react-flow__node', { has: table(bob, 'User') })
+      .getByTitle('Delete Table')
+      .click();
+    await expect(user).toHaveCount(0);
+    await page.mouse.move(550, 180);
+    await page.mouse.up();
+    await expect(undo).toBeEnabled();
+  } finally {
+    await bob.close();
+  }
 });

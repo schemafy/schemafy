@@ -4,7 +4,6 @@ import { getTableSnapshots } from '../api';
 import type { SchemaSnapshotsResponse } from '../api';
 import type { CommittedMutationResult } from '../api/mutation-request';
 import { syncCommittedRevision } from '../api/mutation-request';
-import type { CanvasMoveQueue } from '../utils/canvasMoveQueue';
 import { erdKeys } from './query-keys';
 import { collaborationStore } from '@/store/collaboration.store';
 import { reportUnexpectedError } from '@/lib';
@@ -68,19 +67,6 @@ export const useUpdateAffectedTables = () => {
     },
     [queryClient],
   );
-};
-
-export const useCanvasMoveSuccess = (moveQueue: CanvasMoveQueue) => {
-  const updateAffectedTables = useUpdateAffectedTables();
-
-  return (
-    result: CommittedMutationResult,
-    { schemaId }: { schemaId: string },
-  ) => {
-    moveQueue.markSaved();
-    syncCommittedRevision(schemaId, result);
-    return updateAffectedTables(schemaId, result.affectedTableIds);
-  };
 };
 
 export const useErdCache = (schemaId: string) => {

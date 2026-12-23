@@ -19,7 +19,7 @@ const CURSOR_THROTTLE_MS = 50;
 export const useCanvasController = (canEditProject: boolean) => {
   const { projectId, selectedSchemaId, moveQueue } = useSelectedSchema();
   const { data: schemas } = useSchemas(projectId);
-  useErdMutationSync(selectedSchemaId, projectId);
+  const pendingPositions = useErdMutationSync(selectedSchemaId, projectId);
   const { screenToFlowPosition } = useReactFlow();
 
   const [relationshipConfig, setRelationshipConfig] =
@@ -59,6 +59,7 @@ export const useCanvasController = (canEditProject: boolean) => {
   const { tables, addTable, tableDrag, onNodesDelete } = useTables(
     canEditProject,
     moveQueue,
+    pendingPositions,
   );
   const {
     relationships,

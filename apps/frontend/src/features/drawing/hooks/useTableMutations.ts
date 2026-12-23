@@ -12,8 +12,7 @@ import type {
   ChangeTableMetaRequest,
   ChangeTableExtraRequest,
 } from '../api';
-import type { CanvasMoveQueue } from '../utils/canvasMoveQueue';
-import { useCanvasMoveSuccess, useErdCache } from './useErdCache';
+import { useErdCache } from './useErdCache';
 
 export const useCreateTableWithExtra = (schemaId: string) => {
   const { syncAffectedTables } = useErdCache(schemaId);
@@ -60,8 +59,7 @@ export const useChangeTableMeta = (schemaId: string) => {
   });
 };
 
-export const useChangeTableExtra = (moveQueue: CanvasMoveQueue) => {
-  const onSuccess = useCanvasMoveSuccess(moveQueue);
+export const useChangeTableExtra = () => {
   return useMutation({
     networkMode: 'always',
     mutationFn: ({
@@ -73,7 +71,6 @@ export const useChangeTableExtra = (moveQueue: CanvasMoveQueue) => {
       tableId: string;
       data: ChangeTableExtraRequest;
     }) => changeTableExtra(tableId, data, schemaId),
-    onSuccess,
   });
 };
 

@@ -19,8 +19,7 @@ import type {
   AddRelationshipColumnRequest,
   ChangeRelationshipColumnPositionRequest,
 } from '../api';
-import type { CanvasMoveQueue } from '../utils/canvasMoveQueue';
-import { useCanvasMoveSuccess, useErdCache } from './useErdCache';
+import { useErdCache } from './useErdCache';
 
 export const useCreateRelationshipWithExtra = (schemaId: string) => {
   const { syncAffectedTables } = useErdCache(schemaId);
@@ -83,8 +82,7 @@ export const useChangeRelationshipCardinality = (schemaId: string) => {
   });
 };
 
-export const useChangeRelationshipExtra = (moveQueue: CanvasMoveQueue) => {
-  const onSuccess = useCanvasMoveSuccess(moveQueue);
+export const useChangeRelationshipExtra = () => {
   return useMutation({
     // Do not queue offline moves for replay after leaving the project.
     networkMode: 'always',
@@ -97,7 +95,6 @@ export const useChangeRelationshipExtra = (moveQueue: CanvasMoveQueue) => {
       relationshipId: string;
       data: ChangeRelationshipExtraRequest;
     }) => changeRelationshipExtra(relationshipId, data, schemaId),
-    onSuccess,
   });
 };
 

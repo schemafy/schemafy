@@ -14,7 +14,7 @@ export const useTableDrag = (
   moveQueue: CanvasMoveQueue,
   restorePosition: (schemaId: string, tableId: string) => void,
 ) => {
-  const { mutateAsync: save } = useChangeTableExtra(moveQueue);
+  const { mutateAsync: save } = useChangeTableExtra();
   const updateAffectedTables = useUpdateAffectedTables();
 
   return useCanvasDrag<Point>(schemaId, moveQueue, {

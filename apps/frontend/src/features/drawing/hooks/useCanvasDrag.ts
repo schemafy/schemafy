@@ -15,6 +15,11 @@ import type {
 } from '@/features/collaboration/api';
 import { collaborationStore as collaboration } from '@/store/collaboration.store';
 import type { CanvasDrag, CanvasMoveQueue } from '../utils/canvasMoveQueue';
+import {
+  syncCommittedRevision,
+  type CommittedMutationResult,
+} from '../api/mutation-request';
+import { useUpdateAffectedTables } from './useErdCache';
 
 const RELEASE_TIMEOUT_MS = 1_000;
 const ACQUIRE_TIMEOUT_MS = 1_000;
@@ -36,7 +41,7 @@ type Drag<T> = CanvasDrag &
 
 type DragOptions<T> = {
   target: CanvasEditLockTarget;
-  save: (drag: DragTarget, position: T) => Promise<unknown>;
+  save: (drag: DragTarget, position: T) => Promise<CommittedMutationResult>;
   recover: (drag: DragTarget, position: T) => Promise<void>;
   sendPreview: (schemaId: string, id: string, position: T | null) => void;
 };
@@ -46,9 +51,16 @@ export function useCanvasDrag<T extends object>(
   moveQueue: CanvasMoveQueue,
   { target, save, recover, sendPreview }: DragOptions<T>,
 ) {
+  const refresh = useUpdateAffectedTables();
   const controller = useMemo(
-    () => createController(moveQueue, { target, save, recover, sendPreview }),
-    [moveQueue, target, save, recover, sendPreview],
+    () =>
+      createController(moveQueue, refresh, {
+        target,
+        save,
+        recover,
+        sendPreview,
+      }),
+    [moveQueue, refresh, target, save, recover, sendPreview],
   );
   useEffect(() => controller.subscribe(), [controller]);
   useEffect(() => {
@@ -67,6 +79,7 @@ export function useCanvasDrag<T extends object>(
 
 function createController<T extends object>(
   moveQueue: CanvasMoveQueue,
+  refresh: ReturnType<typeof useUpdateAffectedTables>,
   { target, save, recover, sendPreview }: DragOptions<T>,
 ) {
   const active = observable.map<string, Drag<T>>(undefined, { deep: false });
@@ -141,7 +154,10 @@ function createController<T extends object>(
 
   async function saveMove(drag: Drag<T>, position: T) {
     try {
-      await save(drag, position);
+      const result = await save(drag, position);
+      moveQueue.markSaved();
+      syncCommittedRevision(drag.schemaId, result);
+      await refresh(drag.schemaId, result.affectedTableIds);
     } catch {
       if (active.get(drag.id) === drag) cancel(drag);
       return;

@@ -64,6 +64,7 @@ const getTablePositionPreviewMap = (schemaId: string) => {
 export const useTables = (
   canEditProject: boolean,
   moveQueue: CanvasMoveQueue,
+  pendingPositions: TablePositionPreviewEntry[],
 ) => {
   const { selectedSchemaId } = useSelectedSchema();
   const { data: schemaSnapshots } = useSchemaSnapshots(selectedSchemaId);
@@ -122,10 +123,28 @@ export const useTables = (
     const previousSnapshots = previousSnapshotsRef.current;
     const schemaChanged = previousSchemaIdRef.current !== selectedSchemaId;
 
+    if (
+      !schemaChanged &&
+      previousSnapshots &&
+      previousSnapshots !== snapshotsData
+    ) {
+      for (const id of Object.keys(previousSnapshots)) {
+        if (!snapshotsData[id]) tableDrag.cancelDrag(id);
+      }
+    }
     previousSnapshotsRef.current = snapshotsData;
     previousSchemaIdRef.current = selectedSchemaId;
     const tablePositionPreviewMap =
       getTablePositionPreviewMap(selectedSchemaId);
+
+    for (const entry of pendingPositions) {
+      if (
+        entry.schemaId === selectedSchemaId &&
+        !tablePositionPreviewMap.has(entry.tableId)
+      ) {
+        tablePositionPreviewMap.set(entry.tableId, entry.position);
+      }
+    }
 
     const oldPreviews = previousPreviews.current;
     previousPreviews.current = tablePositionPreviewMap;
@@ -163,7 +182,13 @@ export const useTables = (
         tablePositionPreviewMap,
       );
     });
-  }, [selectedSchemaId, snapshotsData, tablePositionPreviewKey]);
+  }, [
+    selectedSchemaId,
+    snapshotsData,
+    tablePositionPreviewKey,
+    tableDrag,
+    pendingPositions,
+  ]);
 
   const addTable = useCallback(
     (position: Point) => {

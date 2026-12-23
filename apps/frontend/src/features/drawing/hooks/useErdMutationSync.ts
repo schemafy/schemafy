@@ -1,6 +1,8 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { collaborationStore } from '@/store/collaboration.store';
+import { previewStore } from '@/store/preview.store';
+import type { TablePositionPreviewEntry } from '@/store/preview.types';
 import { useErdCache } from './useErdCache';
 import { erdKeys } from './query-keys';
 
@@ -13,8 +15,15 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
   const pendingSchemaChange = useRef(false);
   const timerRef = useRef<number | null>(null);
 
+  const [pendingPositions, setPendingPositions] = useState<
+    TablePositionPreviewEntry[]
+  >([]);
+
   useEffect(() => {
-    const flush = () => {
+    let positions = new Set<TablePositionPreviewEntry>();
+    const flush = async () => {
+      const batch = positions;
+      positions = new Set();
       const tableIds = [...pendingTableIds.current];
       const hasSchemaChange = pendingSchemaChange.current;
 
@@ -26,11 +35,16 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
         queryClient.invalidateQueries({
           queryKey: erdKeys.schemas(projectId),
         });
-        queryClient.invalidateQueries({
+        await queryClient.invalidateQueries({
           queryKey: erdKeys.schemaSnapshots(schemaId),
         });
       } else if (tableIds.length > 0) {
-        updateAffectedTables(tableIds);
+        await updateAffectedTables(tableIds);
+      }
+      if (batch.size) {
+        setPendingPositions((current) =>
+          current.filter((entry) => !batch.has(entry)),
+        );
       }
     };
 
@@ -46,6 +60,20 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
       if (syncStatus === 'stale') return;
 
       if (event.affectedTableIds.length > 0) {
+        for (const entry of previewStore.previews.values()) {
+          if (
+            entry.kind === 'TABLE_POSITION' &&
+            entry.schemaId === schemaId &&
+            entry.sessionId === event.sessionId &&
+            event.affectedTableIds.includes(entry.tableId)
+          ) {
+            positions.add(entry);
+            setPendingPositions((current) => [
+              ...current.filter((p) => p.tableId !== entry.tableId),
+              entry,
+            ]);
+          }
+        }
         event.affectedTableIds.forEach((id) => pendingTableIds.current.add(id));
       } else {
         pendingSchemaChange.current = true;
@@ -62,4 +90,6 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
       }
     };
   }, [schemaId, projectId, updateAffectedTables, queryClient]);
+
+  return pendingPositions;
 };
