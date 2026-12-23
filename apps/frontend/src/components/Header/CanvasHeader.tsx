@@ -4,6 +4,8 @@ import { getRandomColor } from '@/features/collaboration/utils';
 import { ExportContents } from './contents/ExportContents';
 import { ShareContents } from './contents/ShareContents';
 import { SettingsContents } from './contents/SettingsContents';
+import { useProject } from '@/features/project/hooks/useProject';
+import { useProjectShareLink } from '@/features/project/hooks/useProjectShareLink';
 import { useLogout } from '@/features/auth';
 import { useParams } from '@tanstack/react-router';
 import { LogOut } from 'lucide-react';
@@ -18,6 +20,8 @@ export const CanvasHeader = observer(() => {
     shouldThrow: false,
   });
   const projectId = params?.projectId ?? '';
+  const { project } = useProject(projectId);
+  const linkQuery = useProjectShareLink(project);
   const handleLogout = useLogout();
 
   const participants = collaborationStore.activeParticipants;
@@ -25,9 +29,24 @@ export const CanvasHeader = observer(() => {
   const overflowCount = participants.length - MAX_VISIBLE_AVATARS;
 
   return (
-    <div className="flex min-w-0 items-center gap-1 sm:gap-4">
+    <div className="flex w-full min-w-0 items-center gap-1 sm:gap-3">
+      <div className="mr-auto flex min-w-0 items-center gap-1.5 sm:gap-2">
+        <span className="truncate font-heading-xs" title={project?.name}>
+          {project?.name}
+        </span>
+        {linkQuery.shareLink?.isActive && (
+          <span className="shrink-0 rounded-full bg-schemafy-blue/10 px-2 py-0.5 font-caption-sm text-schemafy-blue">
+            Public
+          </span>
+        )}
+      </div>
       <ExportContents />
-      <ShareContents projectId={projectId} />
+      <ShareContents
+        key={projectId}
+        projectId={projectId}
+        currentUserRole={project?.currentUserRole}
+        linkQuery={linkQuery}
+      />
       <SettingsContents />
       <Button
         variant={'secondary'}
