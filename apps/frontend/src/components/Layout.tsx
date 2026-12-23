@@ -1,4 +1,4 @@
-import { Outlet, useRouterState } from '@tanstack/react-router';
+import { Outlet, useMatch, useRouterState } from '@tanstack/react-router';
 import { cn } from '@/lib';
 import { Header } from './Header';
 import { Footer } from './Footer';
@@ -8,10 +8,10 @@ export const Layout = () => {
     select: (state) => state.location.pathname,
   });
   const isCanvasPage = pathname.startsWith('/project/');
-  const isSharePage = pathname.startsWith('/share/');
+  const shareMatch = useMatch({ from: '/share/$code', shouldThrow: false });
   const isWorkspacePage = pathname.startsWith('/workspace');
 
-  if (isSharePage) {
+  if (shareMatch) {
     return (
       <div className="layout flex h-dvh w-full flex-col bg-schemafy-bg">
         <Outlet />

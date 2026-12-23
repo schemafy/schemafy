@@ -19,7 +19,7 @@ export const Header = observer(
   }) => {
     const { isAuthLoading, accessToken, user, isInitialized } = authStore;
 
-    const isSharePage = !!useMatch({
+    const shareMatch = useMatch({
       from: '/share/$code',
       shouldThrow: false,
     });
@@ -29,13 +29,13 @@ export const Header = observer(
       if (isAuthLoading || !isInitialized)
         return <LoadingSpinner className="h-5 w-5" />;
       if (accessToken && user) {
-        if (isSharePage) return <Link to="/workspace">Projects</Link>;
+        if (shareMatch) return <Link to="/workspace">Projects</Link>;
         return <DashboardHeader />;
       }
       return <LandingHeader />;
     }, [
       isCanvasPage,
-      isSharePage,
+      shareMatch,
       isAuthLoading,
       accessToken,
       user,
@@ -46,7 +46,7 @@ export const Header = observer(
       <header className="sticky top-0 z-50 flex w-full justify-center border-b border-schemafy-glass-border bg-schemafy-panel/90 backdrop-blur-xl">
         <div
           className={cn(
-            !isCanvasPage && !isSharePage && 'max-w-[1280px]',
+            !isCanvasPage && !shareMatch && 'max-w-[1280px]',
             'z-50 flex w-full min-w-0 items-center justify-between gap-3 px-4 py-3 transition-all duration-200 sm:gap-4 sm:px-6 lg:px-10',
           )}
         >
