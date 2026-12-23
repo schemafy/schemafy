@@ -15,13 +15,22 @@ type MovePreview = TablePositionPreviewEntry | RelationshipExtraPreviewEntry;
 const DEBOUNCE_MS = 300;
 
 export const useErdMutationSync = (schemaId: string, projectId: string) => {
-  const { updateAffectedTables } = useErdCache(schemaId);
+  const { updateAffectedTables, resyncSchemaSnapshots } = useErdCache(schemaId);
   const queryClient = useQueryClient();
   const pendingTableIds = useRef<Set<string>>(new Set());
   const pendingSchemaChange = useRef(false);
   const timerRef = useRef<number | null>(null);
 
   const [pendingPreviews, setPendingPreviews] = useState<MovePreview[]>([]);
+
+  useEffect(() => {
+    if (!schemaId) return;
+
+    return collaborationStore.registerSchemaResync(
+      schemaId,
+      resyncSchemaSnapshots,
+    );
+  }, [schemaId, resyncSchemaSnapshots]);
 
   useEffect(() => {
     let previews = new Set<MovePreview>();

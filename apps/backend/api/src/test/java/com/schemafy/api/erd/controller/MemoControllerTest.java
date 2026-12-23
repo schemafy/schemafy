@@ -393,12 +393,14 @@ class MemoControllerTest {
   @DisplayName("메모 생성 API는 positions 객체를 허용한다")
   void createMemoAcceptsObjectValue() throws Exception {
     given(memoOrchestrator.createMemo(any(CreateMemoRequest.class), any()))
-        .willReturn(Mono.just(MemoDetailResponse.builder()
-            .id("06D6W1GAHD51T5NJPK29Q6BCR8")
-            .schemaId("06D6VZBWHSDJBBG0H7D156YZ98")
-            .positions(objectMapper.readTree("{\"x\":10,\"y\":20}"))
-            .comments(List.of())
-            .build()));
+        .willReturn(Mono.just(new MemoDetailResponse(
+            "06D6W1GAHD51T5NJPK29Q6BCR8",
+            "06D6VZBWHSDJBBG0H7D156YZ98",
+            null,
+            objectMapper.readTree("{\"x\":10,\"y\":20}"),
+            null,
+            null,
+            List.of())));
 
     webTestClient.post()
         .uri(API_BASE_PATH + "/memos")
