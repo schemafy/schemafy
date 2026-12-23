@@ -1,4 +1,7 @@
-import type { SchemaResponse, SchemaSnapshotsResponse } from '@/features/drawing/api';
+import type {
+  SchemaResponse,
+  SchemaSnapshotsResponse,
+} from '@/features/drawing/api';
 
 export type ProjectResponse = {
   id: string;
