@@ -6,8 +6,10 @@ import type {
   ProjectInvitationResponse,
   ProjectMemberResponse,
   ProjectResponse,
+  ProjectShareLinkResponse,
   ProjectSummaryResponse,
   UpdateProjectMemberRoleRequest,
+  UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
 } from './types';
 
@@ -50,6 +52,26 @@ export const getProject = async (
 ): Promise<ProjectResponse> => {
   const response = await apiClient.get<ProjectResponse>(
     `/projects/${projectId}`,
+  );
+  return response.data;
+};
+
+export const getProjectShareLink = async (
+  projectId: string,
+): Promise<ProjectShareLinkResponse> => {
+  const response = await apiClient.get<ProjectShareLinkResponse>(
+    `/projects/${projectId}/share-link`,
+  );
+  return response.data;
+};
+
+export const updateProjectShareLink = async (
+  projectId: string,
+  data: UpdateProjectShareLinkRequest,
+): Promise<ProjectShareLinkResponse> => {
+  const response = await apiClient.patch<ProjectShareLinkResponse>(
+    `/projects/${projectId}/share-link`,
+    data,
   );
   return response.data;
 };

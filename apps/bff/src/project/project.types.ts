@@ -9,6 +9,15 @@ export type ProjectResponse = {
   currentUserRole: string;
 };
 
+export type ProjectShareLinkResponse = {
+  code: string | null;
+  isActive: boolean;
+};
+
+export type UpdateProjectShareLinkRequest = {
+  isActive: boolean;
+};
+
 export type ProjectSummaryResponse = {
   id: string;
   workspaceId: string;

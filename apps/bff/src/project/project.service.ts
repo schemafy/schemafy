@@ -7,8 +7,10 @@ import type {
   ProjectInvitationResponse,
   ProjectMemberResponse,
   ProjectResponse,
+  ProjectShareLinkResponse,
   ProjectSummaryResponse,
   UpdateProjectMemberRoleRequest,
+  UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
 } from './project.types';
 import { PageResponse } from '../common/types/api-response.types';
@@ -67,6 +69,32 @@ export class ProjectService {
       `/api/v1.0/projects/${projectId}`,
       this.backendClient.getAuthConfig(authHeader),
     );
+    return response.data;
+  }
+
+  async getProjectShareLink(
+    projectId: string,
+    authHeader: string,
+  ): Promise<ProjectShareLinkResponse> {
+    const response =
+      await this.backendClient.client.get<ProjectShareLinkResponse>(
+        `/api/v1.0/projects/${projectId}/share-link`,
+        this.backendClient.getAuthConfig(authHeader),
+      );
+    return response.data;
+  }
+
+  async updateProjectShareLink(
+    projectId: string,
+    data: UpdateProjectShareLinkRequest,
+    authHeader: string,
+  ): Promise<ProjectShareLinkResponse> {
+    const response =
+      await this.backendClient.client.patch<ProjectShareLinkResponse>(
+        `/api/v1.0/projects/${projectId}/share-link`,
+        data,
+        this.backendClient.getAuthConfig(authHeader),
+      );
     return response.data;
   }
 

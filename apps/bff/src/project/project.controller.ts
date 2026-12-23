@@ -15,6 +15,7 @@ import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
   UpdateProjectMemberRoleRequest,
+  UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
 } from './project.types';
 
@@ -61,6 +62,27 @@ export class ProjectController {
     @AuthHeader() authHeader: string,
   ) {
     return this.projectService.getProject(projectId, authHeader);
+  }
+
+  @Get('projects/:projectId/share-link')
+  async getProjectShareLink(
+    @Param('projectId') projectId: string,
+    @AuthHeader() authHeader: string,
+  ) {
+    return this.projectService.getProjectShareLink(projectId, authHeader);
+  }
+
+  @Patch('projects/:projectId/share-link')
+  async updateProjectShareLink(
+    @Param('projectId') projectId: string,
+    @Body() data: UpdateProjectShareLinkRequest,
+    @AuthHeader() authHeader: string,
+  ) {
+    return this.projectService.updateProjectShareLink(
+      projectId,
+      data,
+      authHeader,
+    );
   }
 
   @Put('projects/:projectId')
