@@ -262,3 +262,104 @@ test('드래그 중인 테이블을 다른 편집자가 삭제하면 Undo가 다
     await bob.close();
   }
 });
+
+test('테이블 생성 중에도 대기하던 다음 이동을 저장한다', async ({
+  page,
+  diagram,
+}) => {
+  await openCanvas(page, diagram.projectId);
+  const { request } = await holdSnapshot(page);
+  await drag(table(page, 'User'), 60);
+  const snapshot = await request;
+  const orders = table(page, 'Orders');
+  await drag(orders, 60);
+  const dropped = await left(orders);
+  const create = new Promise<Route>((resolve) => {
+    void page.route('**/tables', (route) => {
+      if (route.request().method() === 'POST') resolve(route);
+      else return route.continue();
+    });
+  });
+  await page.keyboard.press('e');
+  await page
+    .locator('.react-flow__pane')
+    .click({ position: { x: 600, y: 480 } });
+  const pending = await create;
+  const refreshed = page.waitForResponse('**/tables/snapshots?*');
+  await snapshot.continue();
+  await (await refreshed).finished();
+  await pending.continue();
+  await expect(page.locator('button:has(.lucide-undo-2)')).toBeEnabled();
+  await page.reload();
+  await expect.poll(() => left(orders)).toEqual(dropped);
+});
+
+test('관계선 잠금 해제 후 스냅샷을 기다리는 동안 최종 경로를 유지한다', async ({
+  page,
+  browser,
+  diagram,
+}) => {
+  await diagram.connect();
+  const bob = await browser.newPage();
+  try {
+    await diagram.invite(bob);
+    await openCanvas(page, diagram.projectId);
+    await openCanvas(bob, diagram.projectId);
+    const line = bob.locator('.react-flow__edge-path');
+    const initial = await line.getAttribute('d');
+    const { request } = await holdSnapshot(bob);
+    await drag(await selectControlPoint(page), 45, true);
+    await expect(bob.locator('.schemafy-edge-control')).toHaveCount(0);
+    await page.mouse.up();
+    const snapshot = await request;
+    await expect(bob.locator('.schemafy-edge-control').first()).toBeAttached();
+    const dropped = await page
+      .locator('.react-flow__edge-path')
+      .getAttribute('d');
+    expect(dropped).not.toEqual(initial);
+    expect(await line.getAttribute('d')).toEqual(dropped);
+    await snapshot.continue();
+  } finally {
+    await bob.close();
+  }
+});
+
+test.describe('터치', () => {
+  test.use({ hasTouch: true });
+  test('두 손가락으로 확대하면 테이블 드래그를 취소한다', async ({
+    page,
+    diagram,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', 'CDP touch input');
+    await openCanvas(page, diagram.projectId);
+    await drag(table(page, 'Orders'), 40);
+    const undo = page.locator('button:has(.lucide-undo-2)');
+    await expect(undo).toBeEnabled();
+    const user = table(page, 'User');
+    const box = (await user.boundingBox())!;
+    const start = await left(user);
+    const cdp = await page.context().newCDPSession(page);
+    const touch = (
+      type: 'touchStart' | 'touchMove' | 'touchEnd',
+      ...offsets: number[]
+    ) =>
+      cdp.send('Input.dispatchTouchEvent', {
+        type,
+        touchPoints: offsets.map((dx, id) => ({
+          id,
+          x: box.x + dx,
+          y: box.y + 8,
+        })),
+      });
+    await touch('touchStart', 5);
+    await touch('touchMove', 30);
+    await touch('touchMove', 65);
+    await expect(undo).toBeDisabled();
+    await touch('touchStart', 65, 150);
+    await touch('touchMove', 70, 170);
+    await touch('touchEnd');
+    await expect(undo).toBeEnabled();
+    await expect.poll(() => left(user)).toEqual(start);
+  });
+});

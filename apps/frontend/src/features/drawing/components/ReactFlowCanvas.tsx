@@ -215,6 +215,22 @@ const ReactFlowCanvasComponent = ({
 
   return (
     <div
+      onTouchMoveCapture={(event) => {
+        // React Flow aborts a multi-touch drag without firing onNodeDragStop.
+        if (event.touches.length < 2) return;
+        for (const table of tables) {
+          if (!tableDrag.isDragging(table.id)) continue;
+          tableDrag.cancelDrag(table.id);
+          const position = tableDrag.position(table.id) ?? table.position;
+          setLocalNodes((nodes) =>
+            nodes.map((node) =>
+              node.id === table.id
+                ? { ...node, position, dragging: false }
+                : node,
+            ),
+          );
+        }
+      }}
       style={{ cursor: activeTool === 'hand' ? 'grab' : 'default' }}
       className="h-full w-full bg-schemafy-canvas"
     >

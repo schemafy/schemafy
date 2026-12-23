@@ -1,10 +1,16 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { collaborationStore } from '@/store/collaboration.store';
 import { previewStore } from '@/store/preview.store';
-import type { TablePositionPreviewEntry } from '@/store/preview.types';
+import type {
+  TablePositionPreviewEntry,
+  RelationshipExtraPreviewEntry,
+} from '@/store/preview.types';
+import type { SchemaSnapshotsResponse } from '../api';
 import { useErdCache } from './useErdCache';
 import { erdKeys } from './query-keys';
+
+type MovePreview = TablePositionPreviewEntry | RelationshipExtraPreviewEntry;
 
 const DEBOUNCE_MS = 300;
 
@@ -15,15 +21,13 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
   const pendingSchemaChange = useRef(false);
   const timerRef = useRef<number | null>(null);
 
-  const [pendingPositions, setPendingPositions] = useState<
-    TablePositionPreviewEntry[]
-  >([]);
+  const [pendingPreviews, setPendingPreviews] = useState<MovePreview[]>([]);
 
   useEffect(() => {
-    let positions = new Set<TablePositionPreviewEntry>();
+    let previews = new Set<MovePreview>();
     const flush = async () => {
-      const batch = positions;
-      positions = new Set();
+      const batch = previews;
+      previews = new Set();
       const tableIds = [...pendingTableIds.current];
       const hasSchemaChange = pendingSchemaChange.current;
 
@@ -42,7 +46,7 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
         await updateAffectedTables(tableIds);
       }
       if (batch.size) {
-        setPendingPositions((current) =>
+        setPendingPreviews((current) =>
           current.filter((entry) => !batch.has(entry)),
         );
       }
@@ -60,19 +64,34 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
       if (syncStatus === 'stale') return;
 
       if (event.affectedTableIds.length > 0) {
+        const snapshots = queryClient.getQueryData<SchemaSnapshotsResponse>(
+          erdKeys.schemaSnapshots(schemaId),
+        )?.snapshots;
         for (const entry of previewStore.previews.values()) {
           if (
-            entry.kind === 'TABLE_POSITION' &&
-            entry.schemaId === schemaId &&
-            entry.sessionId === event.sessionId &&
-            event.affectedTableIds.includes(entry.tableId)
-          ) {
-            positions.add(entry);
-            setPendingPositions((current) => [
-              ...current.filter((p) => p.tableId !== entry.tableId),
-              entry,
-            ]);
-          }
+            entry.schemaId !== schemaId ||
+            entry.sessionId !== event.sessionId
+          )
+            continue;
+          if (entry.kind === 'TABLE_POSITION') {
+            if (!event.affectedTableIds.includes(entry.tableId)) continue;
+          } else if (entry.kind === 'RELATIONSHIP_EXTRA') {
+            if (
+              !event.affectedTableIds.some((id) =>
+                snapshots?.[id]?.relationships.some(
+                  ({ relationship }) =>
+                    relationship.id === entry.relationshipId,
+                ),
+              )
+            )
+              continue;
+          } else continue;
+
+          previews.add(entry);
+          setPendingPreviews((current) => [
+            ...current.filter((p) => p.previewId !== entry.previewId),
+            entry,
+          ]);
         }
         event.affectedTableIds.forEach((id) => pendingTableIds.current.add(id));
       } else {
@@ -91,5 +110,15 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
     };
   }, [schemaId, projectId, updateAffectedTables, queryClient]);
 
-  return pendingPositions;
+  return useMemo(
+    () => ({
+      pendingPositions: pendingPreviews.filter(
+        (entry) => entry.kind === 'TABLE_POSITION',
+      ),
+      pendingRelationships: pendingPreviews.filter(
+        (entry) => entry.kind === 'RELATIONSHIP_EXTRA',
+      ),
+    }),
+    [pendingPreviews],
+  );
 };

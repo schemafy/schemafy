@@ -1,3 +1,5 @@
+import { queryClient } from '@/lib/config/query-client';
+
 export type CanvasDrag = {
   release: () => void;
   lock: 'pending' | 'held' | 'fallback';
@@ -10,6 +12,7 @@ type PendingMove = {
 
 export class CanvasMoveQueue {
   private pending: PendingMove[] = [];
+  private stopWaiting?: () => void;
   private saving: CanvasDrag | null = null;
   private awaitingResponse = false;
 
@@ -43,11 +46,22 @@ export class CanvasMoveQueue {
   }
 
   async flush() {
-    if (this.saving) return;
+    if (this.saving || this.stopWaiting) return;
 
     while (this.pending.length > 0) {
       const next = this.pending[0];
       if (next.drag.lock === 'pending') return;
+
+      // createErdMutationConfig rejects overlapping writes. Keep the move queued until the current write settles.
+      if (queryClient.isMutating()) {
+        this.stopWaiting = queryClient.getMutationCache().subscribe(() => {
+          if (queryClient.isMutating()) return;
+          this.stopWaiting?.();
+          this.stopWaiting = undefined;
+          void this.flush();
+        });
+        return;
+      }
 
       this.pending.shift();
       this.saving = next.drag;

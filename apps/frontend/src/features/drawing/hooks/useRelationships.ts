@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { Connection, Edge, EdgeChange } from '@xyflow/react';
 import { toast } from 'sonner';
+import type { RelationshipExtraPreviewEntry } from '@/store/preview.types';
 import { previewStore } from '@/store/preview.store';
 import { useSelectedSchema } from '../contexts';
 import { useSchemaSnapshots } from './useSchemaSnapshots';
@@ -26,6 +27,7 @@ export const useRelationships = (
   relationshipConfig: RelationshipConfig,
   moveQueue: CanvasMoveQueue,
   canEditProject: boolean,
+  pendingRelationships: RelationshipExtraPreviewEntry[],
 ) => {
   const { selectedSchemaId } = useSelectedSchema();
   const { data: schemaSnapshots } = useSchemaSnapshots(selectedSchemaId);
@@ -57,7 +59,10 @@ export const useRelationships = (
   );
 
   const previews = new Map<string, RelationshipExtra>();
-  for (const entry of previewStore.previews.values()) {
+  for (const entry of [
+    ...pendingRelationships,
+    ...previewStore.previews.values(),
+  ]) {
     if (
       entry.kind === 'RELATIONSHIP_EXTRA' &&
       entry.schemaId === selectedSchemaId
