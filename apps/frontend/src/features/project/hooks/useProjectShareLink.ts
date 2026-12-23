@@ -11,7 +11,7 @@ export const useProjectShareLink = (project: ProjectResponse | undefined) => {
 
   return {
     shareLink: canManage ? query.data : undefined,
-    isLoadingShareLink: query.isLoading,
+    isLoadingShareLink: query.isFetching || query.isPaused,
     isShareLinkError: query.isError,
     refetchShareLink: query.refetch,
   };

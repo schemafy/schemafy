@@ -47,7 +47,8 @@ export const ProjectShareLink = ({ query, update }: ProjectShareLinkProps) => {
       </div>
     );
   }
-  if (!shareLink) return <p role="status">Loading link sharing…</p>;
+  if (query.isLoadingShareLink || !shareLink)
+    return <p role="status">Loading link sharing…</p>;
 
   const { code, isActive } = shareLink;
   const handleCopy = () => {

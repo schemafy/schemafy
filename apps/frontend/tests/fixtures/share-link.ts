@@ -40,9 +40,36 @@ function table(id: string, x: number, schemaId = 'main') {
   };
 }
 
+const productColumns = [
+  { name: 'id', dataType: 'BIGINT', type: 'BTREE', sortDirection: 'DESC' },
+  { name: 'title', dataType: 'TEXT', type: 'FULLTEXT', sortDirection: 'ASC' },
+  {
+    name: 'location',
+    dataType: 'POINT',
+    type: 'SPATIAL',
+    sortDirection: 'ASC',
+  },
+];
+
 const snapshots = {
   main: { customers: table('customers', 0), orders: table('orders', 440) },
-  catalog: { products: table('products', 0, 'catalog') },
+  catalog: {
+    products: {
+      ...table('products', 0, 'catalog'),
+      columns: productColumns.map(({ name, dataType }) => ({
+        id: name,
+        name,
+        dataType,
+        typeArguments: {},
+      })),
+      indexes: productColumns.map(({ name, type, sortDirection }) => ({
+        index: { id: type, name: `idx_${name}`, tableId: 'products', type },
+        columns: [
+          { id: name, indexId: type, columnId: name, seqNo: 1, sortDirection },
+        ],
+      })),
+    },
+  },
   archive: {},
 };
 

@@ -123,7 +123,11 @@ export const ShareContents = ({
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open && canManageMembers) void linkQuery.refetchShareLink();
+      }}
+    >
       <DropdownMenuTrigger asChild>
         <Button
           variant={'none'}

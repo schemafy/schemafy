@@ -47,6 +47,18 @@ test('비로그인 방문자는 초기 응답 하나로 ERD와 미니맵을 보�
   expect(credentials).toEqual([]);
 });
 
+test('공개 ERD에서는 BTREE 인덱스에만 정렬 방향을 표시한다', async ({
+  page,
+}) => {
+  await mockShare(page);
+  await page.goto('/share/demo');
+  await selectSchema(page, 'Catalog');
+  const table = page.locator('.react-flow__node');
+  await expect(table).toContainText('idx_id (id DESC)');
+  await expect(table).toContainText('idx_title (title) USING FULLTEXT');
+  await expect(table).toContainText('idx_location (location) USING SPATIAL');
+});
+
 for (const login of ['email', 'GitHub']) {
   test(
     login +
@@ -294,4 +306,31 @@ test('세션 복원 장애를 비로그인으로 처리하지 않고 재시도 �
   await page.getByRole('button', { name: 'Retry' }).click();
   await expect(page).toHaveURL(/\/project\/p1$/);
   expect(requests).not.toContain('GET /share/demo/erd');
+});
+
+test('Share 메뉴를 다시 열면 다른 관리자가 변경한 공개 상태를 반영한다', async ({
+  page,
+}) => {
+  await mockShare(page, 'ADMIN');
+  await page.goto('/project/p1');
+  const share = page.getByRole('button', { name: 'Share', exact: true });
+  const copy = page.getByRole('button', { name: 'Copy link' });
+  const badge = page.getByText('Public', { exact: true });
+  await share.click();
+  await expect(copy).toBeEnabled();
+  await page.keyboard.press('Escape');
+
+  let isActive = true;
+  await page.route('**/projects/p1/share-link', (route) =>
+    route.fulfill({ json: { code: 'demo', isActive } }),
+  );
+  await share.click();
+  await expect(badge).toBeVisible();
+  await expect(copy).toBeEnabled();
+  await page.keyboard.press('Escape');
+
+  isActive = false;
+  await share.click();
+  await expect(copy).toBeDisabled();
+  await expect(badge).toHaveCount(0);
 });

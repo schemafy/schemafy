@@ -75,9 +75,9 @@ export const ViewModeIndex = ({
   tableColumns,
   indexCapabilities,
 }: ViewModeIndexProps) => {
-  const showSortDirection =
-    !indexCapabilities ||
-    canDisplaySortDirection(indexCapabilities, index.type);
+  const showSortDirection = indexCapabilities
+    ? canDisplaySortDirection(indexCapabilities, index.type)
+    : index.type === 'BTREE';
   const columnsStr = [...index.columns]
     .sort((a, b) => a.seqNo - b.seqNo)
     .map((col) =>
