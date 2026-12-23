@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -54,6 +55,27 @@ export class ProjectController {
     @AuthHeader() authHeader: string,
   ) {
     return this.projectService.getMySharedProjects(+page, +size, authHeader);
+  }
+
+  @Get('share/:code')
+  @Header('Cache-Control', 'no-store')
+  async getShareLinkAccess(@Param('code') code: string) {
+    return this.projectService.getShareLinkAccess(code);
+  }
+
+  @Get('share/:code/erd')
+  @Header('Cache-Control', 'no-store')
+  async getPublicShareErd(@Param('code') code: string) {
+    return this.projectService.getPublicShareErd(code);
+  }
+
+  @Get('share/:code/schemas/:schemaId/snapshots')
+  @Header('Cache-Control', 'no-store')
+  async getPublicSchemaSnapshots(
+    @Param('code') code: string,
+    @Param('schemaId') schemaId: string,
+  ) {
+    return this.projectService.getPublicSchemaSnapshots(code, schemaId);
   }
 
   @Get('projects/:projectId')

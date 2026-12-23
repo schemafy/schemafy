@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BackendClientService } from '../common/backend-client/backend-client.service';
+import type { SchemaSnapshotsResponse } from '../erd/erd.types';
 import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
@@ -9,6 +10,8 @@ import type {
   ProjectResponse,
   ProjectShareLinkResponse,
   ProjectSummaryResponse,
+  PublicShareErdResponse,
+  ShareLinkAccessResponse,
   UpdateProjectMemberRoleRequest,
   UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
@@ -59,6 +62,33 @@ export class ProjectService {
       params: { page, size },
     });
     return response.data;
+  }
+
+  async getShareLinkAccess(code: string): Promise<ShareLinkAccessResponse> {
+    const { data } =
+      await this.backendClient.client.get<ShareLinkAccessResponse>(
+        `/public/api/v1.0/share/${encodeURIComponent(code)}`,
+      );
+    return data;
+  }
+
+  async getPublicShareErd(code: string): Promise<PublicShareErdResponse> {
+    const { data } =
+      await this.backendClient.client.get<PublicShareErdResponse>(
+        `/public/api/v1.0/share/${encodeURIComponent(code)}/erd`,
+      );
+    return data;
+  }
+
+  async getPublicSchemaSnapshots(
+    code: string,
+    schemaId: string,
+  ): Promise<SchemaSnapshotsResponse> {
+    const { data } =
+      await this.backendClient.client.get<SchemaSnapshotsResponse>(
+        `/public/api/v1.0/share/${encodeURIComponent(code)}/schemas/${encodeURIComponent(schemaId)}/snapshots`,
+      );
+    return data;
   }
 
   async getProject(
