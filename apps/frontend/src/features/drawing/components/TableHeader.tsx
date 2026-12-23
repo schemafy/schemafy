@@ -8,6 +8,20 @@ import {
   Table2,
 } from 'lucide-react';
 
+export const TableName = ({ tableName }: { tableName: string }) => (
+  <>
+    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-schemafy-secondary text-schemafy-dark-gray">
+      <Table2 size={13} />
+    </span>
+    <span
+      title={tableName}
+      className="min-w-0 max-w-44 truncate text-sm font-semibold"
+    >
+      {tableName}
+    </span>
+  </>
+);
+
 interface TableHeaderProps {
   tableName: string;
   isEditing: boolean;
@@ -68,12 +82,7 @@ export const TableHeader = ({
           </div>
         ) : (
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg bg-schemafy-secondary text-schemafy-dark-gray">
-              <Table2 size={13} />
-            </span>
-            <span className="min-w-0 max-w-44 truncate text-sm font-semibold">
-              {tableName}
-            </span>
+            <TableName tableName={tableName} />
             <button
               type="button"
               onClick={onStartEdit}

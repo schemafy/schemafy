@@ -75,11 +75,10 @@ export const ViewModeIndex = ({
   tableColumns,
   indexCapabilities,
 }: ViewModeIndexProps) => {
-  const showSortDirection = canDisplaySortDirection(
-    indexCapabilities,
-    index.type,
-  );
-  const columnsStr = index.columns
+  const showSortDirection =
+    !indexCapabilities ||
+    canDisplaySortDirection(indexCapabilities, index.type);
+  const columnsStr = [...index.columns]
     .sort((a, b) => a.seqNo - b.seqNo)
     .map((col) =>
       showSortDirection
@@ -87,7 +86,8 @@ export const ViewModeIndex = ({
         : getColumnName(tableColumns, col.columnId),
     )
     .join(', ');
-  const defaultType = getDefaultIndexType(indexCapabilities);
+  const defaultType =
+    indexCapabilities && getDefaultIndexType(indexCapabilities);
 
   return (
     <div className="px-3 py-2.5">

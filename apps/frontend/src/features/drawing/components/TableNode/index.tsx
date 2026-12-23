@@ -16,9 +16,13 @@ import {
 } from '../../hooks';
 import { useVendor } from '@/features/vendor';
 import { useSelectedSchema } from '../../contexts';
-import { ConnectionHandles } from './ConnectionHandles';
+import { TableCard } from './TableCard';
 
-const TableNodeComponent = ({ data, id }: TableProps) => {
+const TableNodeComponent = ({
+  data,
+  id,
+  isConnectable,
+}: TableProps & { isConnectable: boolean }) => {
   const [isColumnEditMode, setIsColumnEditMode] = useState(false);
   const [pendingTypeColumns, setPendingTypeColumns] = useState<Set<string>>(
     new Set(),
@@ -122,81 +126,78 @@ const TableNodeComponent = ({ data, id }: TableProps) => {
   };
 
   return (
-    <div className="group relative min-w-56 overflow-visible rounded-xl">
-      <ConnectionHandles nodeId={id} />
-      <div className="schemafy-node-card overflow-hidden rounded-xl">
-        <TableHeader
-          tableName={data.tableName}
-          isEditing={tableActions.isEditingTableName}
-          editingName={tableActions.editingTableName}
-          isColumnEditMode={isColumnEditMode}
-          onStartEdit={() => tableActions.setIsEditingTableName(true)}
-          onSaveEdit={tableActions.saveTableName}
-          onCancelEdit={() => tableActions.setIsEditingTableName(false)}
-          onEditingNameChange={tableActions.setEditingTableName}
-          onToggleColumnEditMode={() => setIsColumnEditMode(!isColumnEditMode)}
-          onSaveAllPendingChanges={handleSaveAllPendingChanges}
-          isAddingColumn={columnActions.isAddingColumn}
-          onAddColumn={handleAddColumn}
-          onDeleteTable={tableActions.deleteTable}
-        />
-        <div className="schemafy-scrollbar max-h-96 overflow-y-auto">
-          {columns.map((column) => (
-            <ColumnRow
-              key={column.id}
-              column={column}
-              isEditMode={isColumnEditMode}
-              isLastColumn={columns.length === 1}
-              vendorTypes={vendorTypes}
-              draggedItem={dragAndDrop.draggedItem}
-              dragOverItem={dragAndDrop.dragOverItem}
-              onDragStart={dragAndDrop.handleDragStart}
-              onDragOver={dragAndDrop.handleDragOver}
-              onDragLeave={dragAndDrop.handleDragLeave}
-              onDrop={dragAndDrop.handleDrop}
-              onDragEnd={dragAndDrop.handleDragEnd}
-              onUpdateColumn={updateColumn}
-              onRemoveColumn={columnActions.removeColumn}
-              onPendingChange={handleColumnPendingChange}
-            />
-          ))}
-        </div>
-        {columns.length === 0 && (
-          <div className="border-t border-schemafy-glass-border/70 p-4 text-center text-sm text-schemafy-dark-gray">
-            Click + to add a column.
-          </div>
-        )}
-        <IndexSection
-          schemaId={data.schemaId}
-          tableId={id}
-          indexes={indexes}
-          tableColumns={columns.map((col) => ({ id: col.id, name: col.name }))}
-          isEditMode={isColumnEditMode}
-          indexCapabilities={indexCapabilities}
-          onCreateIndex={indexActions.createIndex}
-          onDeleteIndex={indexActions.deleteIndex}
-          onUpdateIndexName={indexActions.updateIndexName}
-          onUpdateIndexType={indexActions.updateIndexType}
-          onAddColumnToIndex={indexActions.addColumnToIndex}
-          onRemoveColumnFromIndex={indexActions.removeColumnFromIndex}
-          onUpdateSortDir={indexActions.updateSortDir}
-        />
-        <ConstraintSection
-          schemaId={data.schemaId}
-          tableId={id}
-          constraints={constraints}
-          tableColumns={columns.map((col) => ({ id: col.id, name: col.name }))}
-          isEditMode={isColumnEditMode}
-          onCreateConstraint={constraintActions.createConstraint}
-          onDeleteConstraint={constraintActions.deleteConstraint}
-          onUpdateConstraintName={constraintActions.updateConstraintName}
-          onAddColumnToConstraint={constraintActions.addColumnToConstraint}
-          onRemoveColumnFromConstraint={
-            constraintActions.removeColumnFromConstraint
-          }
-        />
+    <TableCard id={id} isConnectable={isConnectable}>
+      <TableHeader
+        tableName={data.tableName}
+        isEditing={tableActions.isEditingTableName}
+        editingName={tableActions.editingTableName}
+        isColumnEditMode={isColumnEditMode}
+        onStartEdit={() => tableActions.setIsEditingTableName(true)}
+        onSaveEdit={tableActions.saveTableName}
+        onCancelEdit={() => tableActions.setIsEditingTableName(false)}
+        onEditingNameChange={tableActions.setEditingTableName}
+        onToggleColumnEditMode={() => setIsColumnEditMode(!isColumnEditMode)}
+        onSaveAllPendingChanges={handleSaveAllPendingChanges}
+        isAddingColumn={columnActions.isAddingColumn}
+        onAddColumn={handleAddColumn}
+        onDeleteTable={tableActions.deleteTable}
+      />
+      <div className="schemafy-scrollbar max-h-96 overflow-y-auto">
+        {columns.map((column) => (
+          <ColumnRow
+            key={column.id}
+            column={column}
+            isEditMode={isColumnEditMode}
+            isLastColumn={columns.length === 1}
+            vendorTypes={vendorTypes}
+            draggedItem={dragAndDrop.draggedItem}
+            dragOverItem={dragAndDrop.dragOverItem}
+            onDragStart={dragAndDrop.handleDragStart}
+            onDragOver={dragAndDrop.handleDragOver}
+            onDragLeave={dragAndDrop.handleDragLeave}
+            onDrop={dragAndDrop.handleDrop}
+            onDragEnd={dragAndDrop.handleDragEnd}
+            onUpdateColumn={updateColumn}
+            onRemoveColumn={columnActions.removeColumn}
+            onPendingChange={handleColumnPendingChange}
+          />
+        ))}
       </div>
-    </div>
+      {columns.length === 0 && (
+        <div className="border-t border-schemafy-glass-border/70 p-4 text-center text-sm text-schemafy-dark-gray">
+          Click + to add a column.
+        </div>
+      )}
+      <IndexSection
+        schemaId={data.schemaId}
+        tableId={id}
+        indexes={indexes}
+        tableColumns={columns.map((col) => ({ id: col.id, name: col.name }))}
+        isEditMode={isColumnEditMode}
+        indexCapabilities={indexCapabilities}
+        onCreateIndex={indexActions.createIndex}
+        onDeleteIndex={indexActions.deleteIndex}
+        onUpdateIndexName={indexActions.updateIndexName}
+        onUpdateIndexType={indexActions.updateIndexType}
+        onAddColumnToIndex={indexActions.addColumnToIndex}
+        onRemoveColumnFromIndex={indexActions.removeColumnFromIndex}
+        onUpdateSortDir={indexActions.updateSortDir}
+      />
+      <ConstraintSection
+        schemaId={data.schemaId}
+        tableId={id}
+        constraints={constraints}
+        tableColumns={columns.map((col) => ({ id: col.id, name: col.name }))}
+        isEditMode={isColumnEditMode}
+        onCreateConstraint={constraintActions.createConstraint}
+        onDeleteConstraint={constraintActions.deleteConstraint}
+        onUpdateConstraintName={constraintActions.updateConstraintName}
+        onAddColumnToConstraint={constraintActions.addColumnToConstraint}
+        onRemoveColumnFromConstraint={
+          constraintActions.removeColumnFromConstraint
+        }
+      />
+    </TableCard>
   );
 };
 
