@@ -8,7 +8,7 @@ import { erdKeys } from './query-keys';
 import { collaborationStore } from '@/store/collaboration.store';
 import { reportUnexpectedError } from '@/lib';
 
-type RefreshOptions = { mode?: 'default' | 'recovery' };
+type RefreshOptions = { mode?: 'default' | 'move' | 'recovery' };
 
 export const useUpdateAffectedTables = () => {
   const queryClient = useQueryClient();
@@ -21,40 +21,47 @@ export const useUpdateAffectedTables = () => {
     ) => {
       if (affectedTableIds.length === 0) return;
       const isRecovery = options?.mode === 'recovery';
+      const existingOnly = isRecovery || options?.mode === 'move';
+      const queryKey = erdKeys.schemaSnapshots(schemaId);
+      const beforeRefresh = existingOnly
+        ? queryClient.getQueryData<SchemaSnapshotsResponse>(queryKey)?.snapshots
+        : undefined;
       try {
         const snapshots = await getTableSnapshots(affectedTableIds, {
           errorPolicy: isRecovery ? 'suppress-toast' : 'default',
         });
 
-        const deletedTableIds = affectedTableIds.filter(
-          (id) => !(id in snapshots),
-        );
+        queryClient.setQueryData<SchemaSnapshotsResponse>(queryKey, (old) => {
+          const knownRevision = collaborationStore.getSchemaRevision(schemaId);
 
-        queryClient.setQueryData<SchemaSnapshotsResponse>(
-          erdKeys.schemaSnapshots(schemaId),
-          (old) => {
-            const knownRevision =
-              collaborationStore.getSchemaRevision(schemaId);
-
-            if (!old) {
-              return {
-                currentRevision: knownRevision ?? 0,
-                snapshots,
-              };
-            }
-
-            const updated = { ...old.snapshots, ...snapshots };
-            deletedTableIds.forEach((id) => delete updated[id]);
-
+          if (!old) {
+            if (existingOnly) return;
             return {
-              currentRevision:
-                knownRevision === null
-                  ? old.currentRevision
-                  : Math.max(old.currentRevision, knownRevision),
-              snapshots: updated,
+              currentRevision: knownRevision ?? 0,
+              snapshots,
             };
-          },
-        );
+          }
+
+          const updated = { ...old.snapshots };
+          for (const id of affectedTableIds) {
+            // Moves and rollbacks only refresh existing, unchanged tables.
+            if (
+              existingOnly &&
+              (!old.snapshots[id] || old.snapshots[id] !== beforeRefresh?.[id])
+            )
+              continue;
+            if (snapshots[id]) updated[id] = snapshots[id];
+            else delete updated[id];
+          }
+
+          return {
+            currentRevision:
+              knownRevision === null
+                ? old.currentRevision
+                : Math.max(old.currentRevision, knownRevision),
+            snapshots: updated,
+          };
+        });
       } catch (error) {
         reportUnexpectedError(error, {
           context: 'Unexpected diagram cache refresh failure.',

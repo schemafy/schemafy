@@ -22,7 +22,8 @@ import {
 import { useUpdateAffectedTables } from './useErdCache';
 
 const RELEASE_TIMEOUT_MS = 1_000;
-const ACQUIRE_TIMEOUT_MS = 1_000;
+const ACQUIRE_TIMEOUT_MS = 10_000;
+const REACQUIRE_DELAY_MS = 500;
 const RENEW_INTERVAL_MS = 4_000;
 const PREVIEW_INTERVAL_MS = 50;
 
@@ -35,6 +36,7 @@ type Drag<T> = CanvasDrag &
     dragging: boolean;
     ownerSessionId?: string;
     timeout?: number;
+    retry?: number;
     renewal?: number;
     lastPreview?: number;
   };
@@ -83,8 +85,9 @@ function createController<T extends object>(
   { target, save, recover, sendPreview }: DragOptions<T>,
 ) {
   const active = observable.map<string, Drag<T>>(undefined, { deep: false });
-  const recovering = observable.set<Drag<T>>([], { deep: false });
+  const recovering = observable.set<string>();
   const pendingReleases = new Map<string, number>();
+  let hadSession = Boolean(collaboration.sessionId);
 
   const setPosition = action((drag: Drag<T>, position: T) => {
     drag.position = position;
@@ -95,7 +98,8 @@ function createController<T extends object>(
   }
 
   function start(schemaId: string, id: string, position: T) {
-    if (collaboration.getRemoteLockOwner(target, id)) return;
+    if (recovering.has(id) || collaboration.getRemoteLockOwner(target, id))
+      return;
     const current = active.get(id);
     if (current) {
       current.dragging = true;
@@ -116,11 +120,21 @@ function createController<T extends object>(
   }
 
   function acquire(drag: Drag<T>) {
-    if (!sendLock('ACQUIRE', drag)) {
-      fallback(drag);
+    if (!collaboration.sessionId) {
+      // Without Redis the socket closes before the first SESSION_READY.
+      if (
+        !collaboration.projectId ||
+        (!hadSession && collaboration.connectionStatus === 'reconnecting')
+      )
+        fallback(drag);
       return;
     }
-    drag.timeout = window.setTimeout(() => fallback(drag), ACQUIRE_TIMEOUT_MS);
+    drag.lock = 'pending';
+    sendLock('ACQUIRE', drag);
+    drag.timeout = window.setTimeout(() => {
+      cancel(drag);
+      toast.error(getErrorMessage('BACKEND_TIMEOUT').message);
+    }, ACQUIRE_TIMEOUT_MS);
   }
 
   function move(id: string, position: T) {
@@ -157,7 +171,7 @@ function createController<T extends object>(
       const result = await save(drag, position);
       moveQueue.markSaved();
       syncCommittedRevision(drag.schemaId, result);
-      await refresh(drag.schemaId, result.affectedTableIds);
+      await refresh(drag.schemaId, result.affectedTableIds, { mode: 'move' });
     } catch {
       if (active.get(drag.id) === drag) cancel(drag);
       return;
@@ -177,11 +191,11 @@ function createController<T extends object>(
   }
 
   async function recoverPosition(drag: Drag<T>) {
-    runInAction(() => recovering.add(drag));
+    runInAction(() => recovering.add(drag.id));
     try {
       await recover(drag, drag.position);
     } finally {
-      runInAction(() => recovering.delete(drag));
+      runInAction(() => recovering.delete(drag.id));
     }
   }
 
@@ -227,6 +241,7 @@ function createController<T extends object>(
 
   function clearTimers(drag: Drag<T>) {
     window.clearTimeout(drag.timeout);
+    window.clearTimeout(drag.retry);
     window.clearInterval(drag.renewal);
   }
 
@@ -238,8 +253,8 @@ function createController<T extends object>(
 
   function approve(drag: Drag<T>, ownerSessionId: string) {
     drag.ownerSessionId = ownerSessionId;
-    if (drag.lock !== 'pending') return;
-    window.clearTimeout(drag.timeout);
+    if (drag.lock === 'held') return;
+    clearTimers(drag);
     drag.lock = 'held';
     drag.renewal = window.setInterval(() => {
       if (!sendLock('RENEW', drag)) fallback(drag);
@@ -271,6 +286,21 @@ function createController<T extends object>(
     if (!drag) return;
     if (state === 'UNAVAILABLE') return fallback(drag);
     if (state !== 'REJECTED') return;
+
+    // The server may still hold our previous session's lease. Keep the original timeout.
+    if (
+      drag.lock === 'pending' &&
+      ownerSessionId &&
+      ownerSessionId === drag.ownerSessionId &&
+      ownerSessionId !== collaboration.sessionId
+    ) {
+      window.clearTimeout(drag.retry);
+      drag.retry = window.setTimeout(
+        () => sendLock('ACQUIRE', drag),
+        REACQUIRE_DELAY_MS,
+      );
+      return;
+    }
 
     drag.ownerSessionId = undefined;
     if (moveQueue.isSaving(drag) && !hasMoreMoves(drag)) return fallback(drag);
@@ -307,10 +337,29 @@ function createController<T extends object>(
   function subscribe() {
     const unsubscribe = collaboration.onCanvasEditLockResult(handleLockResult);
     const stopWatching = reaction(
-      () => collaboration.sessionId,
-      (sessionId) => {
+      () => [collaboration.sessionId, collaboration.connectionStatus] as const,
+      ([sessionId, status]) => {
+        if (!collaboration.projectId) return;
         clearPendingReleases();
-        if (!sessionId && collaboration.projectId) active.forEach(fallback);
+        if (sessionId) {
+          hadSession = true;
+          active.forEach(acquire);
+          return;
+        }
+        if (!hadSession) {
+          if (status === 'reconnecting') active.forEach(fallback);
+          return;
+        }
+        if (status === 'disconnected') {
+          active.forEach(cancel);
+          return;
+        }
+        // Retain the last confirmed owner to distinguish our old lease from another editor's.
+        active.forEach((drag) => {
+          clearTimers(drag);
+          drag.lastPreview = undefined;
+          drag.lock = 'pending';
+        });
       },
     );
     return () => {

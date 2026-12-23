@@ -363,3 +363,272 @@ test.describe('터치', () => {
     await expect.poll(() => left(user)).toEqual(start);
   });
 });
+
+for (const delayedClose of [false, true]) {
+  test(
+    delayedClose
+      ? '이전 세션의 잠금이 남아 있어도 재연결 후 대기 중인 이동을 저장한다'
+      : '재연결 후 새 세션에서 잠금을 다시 획득하고 대기 중인 이동을 저장한다',
+    async ({ page, diagram }) => {
+      let disconnect: () => Promise<void>;
+      let sessionId = '';
+      let closePrevious: (() => Promise<void>) | undefined;
+      let rejectedOwner: string | undefined;
+      const acquisitions: string[] = [];
+      await page.routeWebSocket('**/ws/collaboration*', (socket) => {
+        const server = socket.connectToServer();
+        let detached = false;
+        server.onMessage((data) => {
+          if (detached) return;
+          const message = JSON.parse(data.toString());
+          if (message.type === 'SESSION_READY') {
+            sessionId = message.sessionId;
+            disconnect = async () => {
+              if (delayedClose) {
+                // Keep the old server connection alive until it rejects the new session.
+                detached = true;
+                socket.onClose(() => {});
+                closePrevious = () => server.close();
+              } else await server.close();
+              await socket.close();
+            };
+          }
+          if (
+            message.state === 'ACQUIRED' &&
+            message.resourceId === diagram.orders
+          )
+            acquisitions.push(message.sessionId);
+          if (
+            message.state === 'REJECTED' &&
+            message.resourceId === diagram.orders &&
+            closePrevious
+          ) {
+            rejectedOwner = message.ownerSessionId;
+            void closePrevious();
+            closePrevious = undefined;
+          }
+          socket.send(data);
+        });
+      });
+      await page.goto('/project/' + diagram.projectId);
+      await expect.poll(() => sessionId).toBeTruthy();
+      const { request } = await holdSnapshot(page);
+      await drag(table(page, 'User'), 50);
+      const snapshot = await request;
+      const orders = table(page, 'Orders');
+      await drag(orders, 60);
+      const dropped = await left(orders);
+      await expect.poll(() => acquisitions).toEqual([sessionId]);
+      const original = sessionId;
+      const saved = page.waitForResponse(
+        '**/tables/' + diagram.orders + '/extra',
+        { timeout: 12000 },
+      );
+      await disconnect!();
+      await snapshot.continue();
+      const response = await saved;
+      expect(response.ok()).toBeTruthy();
+      if (delayedClose) expect(rejectedOwner).toEqual(original);
+      expect(sessionId).not.toEqual(original);
+      expect(acquisitions).toEqual([original, sessionId]);
+      expect(response.request().headers()['x-session-id']).toEqual(sessionId);
+      await page.reload();
+      await expect.poll(() => left(orders)).toEqual(dropped);
+    },
+  );
+}
+
+test('획득 응답이 1초 뒤에 도착해도 미리보기를 보내고 잠금을 갱신한다', async ({
+  page,
+  diagram,
+}) => {
+  let ready = false;
+  let approve: (() => void) | undefined;
+  const actions: string[] = [];
+  await page.routeWebSocket('**/ws/collaboration*', (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((data) => {
+      const message = JSON.parse(data.toString());
+      if (message.type === 'SESSION_READY') ready = true;
+      if (message.state === 'ACQUIRED' && message.resourceId === diagram.user) {
+        approve = () => socket.send(data);
+        return;
+      }
+      socket.send(data);
+    });
+    socket.onMessage((data) => {
+      const message = JSON.parse(data.toString());
+      if (
+        message.tableId === diagram.user ||
+        message.resourceId === diagram.user
+      )
+        actions.push(message.action);
+      server.send(data);
+    });
+  });
+  await page.goto('/project/' + diagram.projectId);
+  await expect.poll(() => ready).toBeTruthy();
+  await drag(table(page, 'User'), 60, true);
+  await expect.poll(() => Boolean(approve)).toBeTruthy();
+  await page.waitForTimeout(1100);
+  approve!();
+  await expect.poll(() => actions).toContain('UPDATE');
+  await expect.poll(() => actions, { timeout: 6500 }).toContain('RENEW');
+  const saved = page.waitForResponse('**/tables/' + diagram.user + '/extra');
+  await page.mouse.up();
+  expect((await saved).ok()).toBeTruthy();
+});
+
+test('복구 스냅샷을 기다리는 동안 같은 테이블의 재이동만 차단한다', async ({
+  page,
+  diagram,
+}) => {
+  await openCanvas(page, diagram.projectId);
+  const user = table(page, 'User');
+  const initial = await left(user);
+  const { first, saves } = await holdFirstSave(page);
+  const { request } = await holdSnapshot(page);
+  await drag(user, 60);
+  await (
+    await first
+  ).fulfill({
+    status: 409,
+    json: { code: 'CANVAS_EDIT_LOCK_NOT_OWNER', category: 'USER_FEEDBACK' },
+  });
+  const recovery = await request;
+  await expect.poll(() => left(user)).toEqual(initial);
+  await drag(user, 60);
+  expect(await left(user)).toEqual(initial);
+  const other = page.waitForResponse('**/tables/' + diagram.orders + '/extra');
+  await drag(table(page, 'Orders'), 50);
+  expect((await other).ok()).toBeTruthy();
+  expect(saves).toEqual([diagram.user, diagram.orders]);
+  await recovery.continue();
+  await expect(page.locator('button:has(.lucide-undo-2)')).toBeEnabled();
+  const retry = page.waitForResponse('**/tables/' + diagram.user + '/extra');
+  await drag(user, 60);
+  expect((await retry).ok()).toBeTruthy();
+  expect(await left(user)).toBeGreaterThan(initial);
+});
+
+test.describe('Redis 비활성화', () => {
+  test.skip(
+    process.env.REDIS_ENABLED !== 'false',
+    'Run with REDIS_ENABLED=false on the API and test runner',
+  );
+  test('협업 세션 없이 테이블 이동을 저장한다', async ({ page, diagram }) => {
+    await page.goto('/project/' + diagram.projectId);
+    const user = table(page, 'User');
+    const before = await left(user);
+    const saved = page.waitForResponse('**/tables/' + diagram.user + '/extra', {
+      timeout: 8000,
+    });
+    await drag(user, 60);
+    const response = await saved;
+    expect(response.ok()).toBeTruthy();
+    expect(response.request().headers()['x-session-id']).toBeUndefined();
+    const dropped = await left(user);
+    expect(dropped).toBeGreaterThan(before);
+    await page.reload();
+    await expect.poll(() => left(user)).toEqual(dropped);
+  });
+});
+
+test('잠금 요청이 서버에 늦게 도착해도 승인된 뒤에만 이동을 저장한다', async ({
+  page,
+  diagram,
+}) => {
+  let ready = false;
+  let sendAcquire: (() => void) | undefined;
+  const events: string[] = [];
+  await page.routeWebSocket('**/ws/collaboration*', (socket) => {
+    const server = socket.connectToServer();
+    server.onMessage((data) => {
+      const message = JSON.parse(data.toString());
+      if (message.type === 'SESSION_READY') ready = true;
+      if (message.state === 'ACQUIRED' && message.resourceId === diagram.user)
+        events.push('ACQUIRED');
+      socket.send(data);
+    });
+    socket.onMessage((data) => {
+      const message = JSON.parse(data.toString());
+      if (message.action === 'ACQUIRE' && message.resourceId === diagram.user) {
+        sendAcquire = () => server.send(data);
+        return;
+      }
+      server.send(data);
+    });
+  });
+  await page.goto('/project/' + diagram.projectId);
+  await expect.poll(() => ready).toBeTruthy();
+  const user = table(page, 'User');
+  const path = '/tables/' + diagram.user + '/extra';
+  page.on('request', (request) => {
+    if (request.url().endsWith(path)) events.push('PATCH');
+  });
+  await drag(user, 60);
+  const dropped = await left(user);
+  await expect.poll(() => Boolean(sendAcquire)).toBeTruthy();
+  await page.waitForTimeout(1500);
+  expect(events).toEqual([]);
+  const saved = page.waitForResponse('**' + path);
+  sendAcquire!();
+  expect((await saved).ok()).toBeTruthy();
+  expect(events).toEqual(['ACQUIRED', 'PATCH']);
+  await page.reload();
+  await expect.poll(() => left(user)).toEqual(dropped);
+});
+
+for (const conflict of [false, true]) {
+  test(`${conflict ? '복구' : '저장 후 스냅샷'} 응답이 늦게 도착해도 삭제한 테이블을 다시 표시하지 않는다`, async ({
+    page,
+    diagram,
+  }) => {
+    await openCanvas(page, diagram.projectId);
+    const user = table(page, 'User');
+    const { request } = await holdSnapshot(page);
+    // Keep interception active while the snapshot GET is held, including on WebKit.
+    await page.route('**/extra', (route) =>
+      conflict
+        ? route.fulfill({
+            status: 409,
+            json: {
+              code: 'CANVAS_EDIT_LOCK_NOT_OWNER',
+              category: 'USER_FEEDBACK',
+            },
+          })
+        : route.continue(),
+    );
+    const saved = page.waitForResponse('**/tables/' + diagram.user + '/extra');
+    await drag(user, 60);
+    expect((await saved).ok()).toBe(!conflict);
+    const snapshot = await request;
+    const response = await snapshot.fetch();
+    expect((await response.json())[diagram.user]).toBeDefined();
+    const afterDelete = page.waitForResponse('**/tables/snapshots?*');
+    const deleted = page.waitForResponse(
+      (r) =>
+        r.request().method() === 'DELETE' &&
+        r.url().endsWith('/tables/' + diagram.user),
+    );
+    await page
+      .locator('.react-flow__node', { has: user })
+      .getByTitle('Delete Table')
+      .click();
+    expect((await deleted).ok()).toBeTruthy();
+    expect((await (await afterDelete).json())[diagram.user]).toBeUndefined();
+    await expect(user).toHaveCount(0);
+    const undo = page.locator('button:has(.lucide-undo-2)');
+    await expect(undo).toBeDisabled();
+    await snapshot.fulfill({ response });
+    await expect(undo).toBeEnabled();
+    // React Flow applies the cache change in an effect after the toolbar renders.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+    await expect(user).toHaveCount(0);
+  });
+}
