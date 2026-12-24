@@ -131,6 +131,10 @@ function createController<T extends object>(
     }
     drag.lock = 'pending';
     sendLock('ACQUIRE', drag);
+    startAcquireTimeout(drag);
+  }
+
+  function startAcquireTimeout(drag: Drag<T>) {
     drag.timeout = window.setTimeout(() => {
       cancel(drag);
       toast.error(getErrorMessage('BACKEND_TIMEOUT').message);
@@ -251,13 +255,21 @@ function createController<T extends object>(
     void moveQueue.flush();
   }
 
+  function waitForNewSession(drag: Drag<T>) {
+    clearTimers(drag);
+    drag.lastPreview = undefined;
+    drag.lock = 'pending';
+  }
+
   function approve(drag: Drag<T>, ownerSessionId: string) {
     drag.ownerSessionId = ownerSessionId;
     if (drag.lock === 'held') return;
     clearTimers(drag);
     drag.lock = 'held';
     drag.renewal = window.setInterval(() => {
-      if (!sendLock('RENEW', drag)) fallback(drag);
+      if (sendLock('RENEW', drag)) return;
+      waitForNewSession(drag);
+      startAcquireTimeout(drag);
     }, RENEW_INTERVAL_MS);
     preview(drag);
     void moveQueue.flush();
@@ -277,6 +289,11 @@ function createController<T extends object>(
       return;
     }
     const drag = active.get(resourceId);
+    if (
+      drag?.lock === 'pending' &&
+      drag.ownerSessionId === collaboration.sessionId
+    )
+      return;
     if (state === 'ACQUIRED' || state === 'RENEWED') {
       if (!ownerSessionId || ownerSessionId !== collaboration.sessionId) return;
       if (drag) return approve(drag, ownerSessionId);
@@ -355,11 +372,7 @@ function createController<T extends object>(
           return;
         }
         // Retain the last confirmed owner to distinguish our old lease from another editor's.
-        active.forEach((drag) => {
-          clearTimers(drag);
-          drag.lastPreview = undefined;
-          drag.lock = 'pending';
-        });
+        active.forEach(waitForNewSession);
       },
     );
     return () => {

@@ -74,7 +74,9 @@ export const useControlPointDrag = ({
     if (draggingHandle === null || !drag) return;
 
     let move: ControlPointMove | undefined;
+    const cancel = () => setDraggingHandle(null);
     const handleMouseMove = (e: MouseEvent) => {
+      if ((e.buttons & 1) === 0) return cancel();
       const {
         screenToFlowPosition,
         sourceIsHorizontal,
@@ -107,12 +109,14 @@ export const useControlPointDrag = ({
     };
 
     document.body.style.userSelect = 'none';
+    window.addEventListener('blur', cancel);
     document.addEventListener('mousemove', handleMouseMove);
     document.addEventListener('mouseup', handleMouseUp);
 
     return () => {
       if (move) drag.cancelDrag(id);
       document.body.style.userSelect = '';
+      window.removeEventListener('blur', cancel);
       document.removeEventListener('mousemove', handleMouseMove);
       document.removeEventListener('mouseup', handleMouseUp);
     };
