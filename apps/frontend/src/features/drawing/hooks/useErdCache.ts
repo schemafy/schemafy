@@ -23,11 +23,14 @@ export const useUpdateAffectedTables = () => {
       const isRecovery = options?.mode === 'recovery';
       const existingOnly = isRecovery || options?.mode === 'move';
       const queryKey = erdKeys.schemaSnapshots(schemaId);
-      const beforeRefresh = existingOnly
-        ? queryClient.getQueryData<SchemaSnapshotsResponse>(queryKey)?.snapshots
-        : undefined;
-      try {
-        const snapshots = await getTableSnapshots(affectedTableIds, {
+
+      async function refresh(tableIds: string[]) {
+        const beforeRefresh = existingOnly
+          ? queryClient.getQueryData<SchemaSnapshotsResponse>(queryKey)
+              ?.snapshots
+          : undefined;
+        const conflicts: string[] = [];
+        const snapshots = await getTableSnapshots(tableIds, {
           errorPolicy: isRecovery ? 'suppress-toast' : 'default',
         });
 
@@ -43,13 +46,13 @@ export const useUpdateAffectedTables = () => {
           }
 
           const updated = { ...old.snapshots };
-          for (const id of affectedTableIds) {
+          for (const id of tableIds) {
             // Moves and rollbacks only refresh existing, unchanged tables.
-            if (
-              existingOnly &&
-              (!old.snapshots[id] || old.snapshots[id] !== beforeRefresh?.[id])
-            )
+            if (existingOnly && !old.snapshots[id]) continue;
+            if (existingOnly && old.snapshots[id] !== beforeRefresh?.[id]) {
+              if (options?.mode === 'move') conflicts.push(id);
               continue;
+            }
             if (snapshots[id]) updated[id] = snapshots[id];
             else delete updated[id];
           }
@@ -62,6 +65,12 @@ export const useUpdateAffectedTables = () => {
             snapshots: updated,
           };
         });
+        return conflicts;
+      }
+
+      try {
+        const conflicts = await refresh(affectedTableIds);
+        if (conflicts.length) await refresh(conflicts);
       } catch (error) {
         reportUnexpectedError(error, {
           context: 'Unexpected diagram cache refresh failure.',

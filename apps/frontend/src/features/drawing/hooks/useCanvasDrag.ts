@@ -125,8 +125,11 @@ function createController<T extends object>(
       if (
         !collaboration.projectId ||
         (!hadSession && collaboration.connectionStatus === 'reconnecting')
-      )
+      ) {
         fallback(drag);
+      } else {
+        startAcquireTimeout(drag);
+      }
       return;
     }
     drag.lock = 'pending';
@@ -135,6 +138,7 @@ function createController<T extends object>(
   }
 
   function startAcquireTimeout(drag: Drag<T>) {
+    if (drag.timeout !== undefined) return;
     drag.timeout = window.setTimeout(() => {
       cancel(drag);
       toast.error(getErrorMessage('BACKEND_TIMEOUT').message);
@@ -245,6 +249,7 @@ function createController<T extends object>(
 
   function clearTimers(drag: Drag<T>) {
     window.clearTimeout(drag.timeout);
+    drag.timeout = undefined;
     window.clearTimeout(drag.retry);
     window.clearInterval(drag.renewal);
   }
@@ -256,9 +261,11 @@ function createController<T extends object>(
   }
 
   function waitForNewSession(drag: Drag<T>) {
-    clearTimers(drag);
+    window.clearTimeout(drag.retry);
+    window.clearInterval(drag.renewal);
     drag.lastPreview = undefined;
     drag.lock = 'pending';
+    startAcquireTimeout(drag);
   }
 
   function approve(drag: Drag<T>, ownerSessionId: string) {
@@ -269,7 +276,6 @@ function createController<T extends object>(
     drag.renewal = window.setInterval(() => {
       if (sendLock('RENEW', drag)) return;
       waitForNewSession(drag);
-      startAcquireTimeout(drag);
     }, RENEW_INTERVAL_MS);
     preview(drag);
     void moveQueue.flush();
