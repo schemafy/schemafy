@@ -41,7 +41,7 @@ public final class UserPolicy {
   }
 
   public static boolean isProfileDetailsVisible(final User user) {
-    return user.status() == UserStatus.ACTIVE && user.deletedAt() == null;
+    return user.status() != UserStatus.INACTIVE && user.deletedAt() == null;
   }
 
   public static String truncateName(final String name) {

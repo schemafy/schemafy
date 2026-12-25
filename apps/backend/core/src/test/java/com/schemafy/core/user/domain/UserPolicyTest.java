@@ -54,7 +54,7 @@ class UserPolicyTest {
   }
 
   @Test
-  @DisplayName("프로필 상세 정보는 활성이고 삭제되지 않은 사용자에게만 공개한다")
+  @DisplayName("프로필 상세 정보는 탈퇴한 사용자만 비공개하고 정지된 사용자는 공개한다")
   void profileDetailsVisibility() {
     User active = User.signUp(
         "active-user",
@@ -84,7 +84,7 @@ class UserPolicyTest {
     assertThat(UserPolicy.isProfileDetailsVisible(active)).isTrue();
     assertThat(UserPolicy.isProfileDetailsVisible(inactive)).isFalse();
     assertThat(UserPolicy.isProfileDetailsVisible(softDeleted)).isFalse();
-    assertThat(UserPolicy.isProfileDetailsVisible(suspended)).isFalse();
+    assertThat(UserPolicy.isProfileDetailsVisible(suspended)).isTrue();
   }
 
 }
