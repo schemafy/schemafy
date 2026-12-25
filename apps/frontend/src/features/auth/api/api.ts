@@ -104,3 +104,7 @@ export const getMyInfo = async (): Promise<AuthResponse> => {
 export const logout = async (): Promise<void> => {
   await apiClient.post('/users/logout');
 };
+
+export const deleteAccount = async (): Promise<void> => {
+  await apiClient.delete('/users/me');
+};

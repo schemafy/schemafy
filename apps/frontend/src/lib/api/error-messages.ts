@@ -101,6 +101,20 @@ export const ERROR_MESSAGES: Record<string, ErrorMessageInfo> = {
     message: 'Invalid email or password. Please try again.',
     category: ErrorCategory.USER_FEEDBACK,
   },
+  USER_WITHDRAWAL_CONCURRENTLY_CHANGED: {
+    message:
+      'Your account changed while deletion was in progress. Please try again.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  USER_WITHDRAWAL_LAST_ADMIN_CANNOT_LEAVE: {
+    message:
+      'You are the last admin of a workspace with other members. Transfer admin access before deleting your account.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
+  USER_WITHDRAWAL_TIMEOUT: {
+    message: 'Account deletion timed out. Please try again.',
+    category: ErrorCategory.USER_FEEDBACK,
+  },
   USER_EMAIL_NOT_VERIFIED: {
     message: 'Please verify your email to continue.',
     category: ErrorCategory.USER_FEEDBACK,

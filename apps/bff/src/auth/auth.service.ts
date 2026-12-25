@@ -28,4 +28,15 @@ export class AuthService {
 
     return { data: response.data, setCookies };
   }
+
+  async withdrawAccount(authHeader: string): Promise<{ setCookies: string[] }> {
+    const response = await this.backendClient.client.delete(
+      '/api/v1.0/users/me',
+      this.backendClient.getAuthConfig(authHeader),
+    );
+
+    const setCookies = response.headers['set-cookie'] ?? [];
+
+    return { setCookies };
+  }
 }
