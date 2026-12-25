@@ -17,9 +17,12 @@ import { useChatInputAnchor } from '@/features/collaboration/hooks/useChatInputA
 const CURSOR_THROTTLE_MS = 50;
 
 export const useCanvasController = (canEditProject: boolean) => {
-  const { projectId, selectedSchemaId } = useSelectedSchema();
+  const { projectId, selectedSchemaId, moveQueue } = useSelectedSchema();
   const { data: schemas } = useSchemas(projectId);
-  useErdMutationSync(selectedSchemaId, projectId);
+  const { pendingPositions, pendingRelationships } = useErdMutationSync(
+    selectedSchemaId,
+    projectId,
+  );
   const { screenToFlowPosition } = useReactFlow();
 
   const [relationshipConfig, setRelationshipConfig] =
@@ -54,27 +57,16 @@ export const useCanvasController = (canEditProject: boolean) => {
     return () => window.removeEventListener('mousemove', handleGlobalMouseMove);
   }, []);
 
-  const { handleUndo, handleRedo } = useUndoRedo();
-
-  useCanvasKeyboard({
-    mousePositionRef,
-    isChatOpen: chat.isOpen,
-    isShortcutPanelOpen,
-    activeTool,
-    openChatInput: chat.open,
-    setActiveTool,
-    onUndo: handleUndo,
-    onRedo: handleRedo,
-  });
-
   const schemaIds = useMemo(() => schemas?.map((s) => s.id) ?? [], [schemas]);
   const { handleMoveEnd } = useViewport(schemaIds);
-  const { tables, addTable, onNodeDrag, onNodeDragStop, onNodesDelete } =
-    useTables(canEditProject);
-  const { memos, onMemosChange, createMemo } = useMemoContext();
-
+  const { tables, addTable, tableDrag, onNodesDelete } = useTables(
+    canEditProject,
+    moveQueue,
+    pendingPositions,
+  );
   const {
     relationships,
+    hasActiveMoves: hasRelationshipMoves,
     selectedRelationship,
     onConnect,
     onRelationshipsChange,
@@ -83,7 +75,31 @@ export const useCanvasController = (canEditProject: boolean) => {
     deleteRelationship,
     updateRelationshipName,
     setSelectedRelationship,
-  } = useRelationships(relationshipConfig);
+  } = useRelationships(
+    relationshipConfig,
+    moveQueue,
+    canEditProject,
+    pendingRelationships,
+  );
+
+  const hasActiveMoves = useCallback(
+    () => tableDrag.hasActiveMoves() || hasRelationshipMoves(),
+    [tableDrag, hasRelationshipMoves],
+  );
+  const undoRedo = useUndoRedo(hasActiveMoves);
+
+  useCanvasKeyboard({
+    mousePositionRef,
+    isChatOpen: chat.isOpen,
+    isShortcutPanelOpen,
+    activeTool,
+    openChatInput: chat.open,
+    setActiveTool,
+    onUndo: undoRedo.handleUndo,
+    onRedo: undoRedo.handleRedo,
+  });
+
+  const { memos, onMemosChange, createMemo } = useMemoContext();
 
   const handleMemoCancel = useCallback(() => {
     setTempMemoPosition(null);
@@ -185,8 +201,8 @@ export const useCanvasController = (canEditProject: boolean) => {
       relationships,
     },
     handlers: {
-      onTableDragStop: onNodeDragStop,
-      onTableDrag: onNodeDrag,
+      undoRedo,
+      tableDrag,
       onTablesDelete: onNodesDelete,
       onMemosChange,
       onRelationshipsChange,

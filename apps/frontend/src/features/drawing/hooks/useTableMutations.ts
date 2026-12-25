@@ -59,19 +59,18 @@ export const useChangeTableMeta = (schemaId: string) => {
   });
 };
 
-export const useChangeTableExtra = (schemaId: string) => {
-  const { syncAffectedTables } = useErdCache(schemaId);
+export const useChangeTableExtra = () => {
   return useMutation({
+    networkMode: 'always',
     mutationFn: ({
+      schemaId,
       tableId,
       data,
     }: {
+      schemaId: string;
       tableId: string;
       data: ChangeTableExtraRequest;
     }) => changeTableExtra(tableId, data, schemaId),
-    onSuccess: (result) => {
-      syncAffectedTables(result);
-    },
   });
 };
 

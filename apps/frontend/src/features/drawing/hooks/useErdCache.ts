@@ -8,54 +8,90 @@ import { erdKeys } from './query-keys';
 import { collaborationStore } from '@/store/collaboration.store';
 import { reportUnexpectedError } from '@/lib';
 
-export const useErdCache = (schemaId: string) => {
+type RefreshOptions = { mode?: 'default' | 'move' | 'recovery' };
+
+export const useUpdateAffectedTables = () => {
   const queryClient = useQueryClient();
 
-  const updateAffectedTables = useCallback(
-    async (affectedTableIds: string[]) => {
+  return useCallback(
+    async (
+      schemaId: string,
+      affectedTableIds: string[],
+      options?: RefreshOptions,
+    ) => {
       if (affectedTableIds.length === 0) return;
-      try {
-        const snapshots = await getTableSnapshots(affectedTableIds);
+      const isRecovery = options?.mode === 'recovery';
+      const existingOnly = isRecovery || options?.mode === 'move';
+      const queryKey = erdKeys.schemaSnapshots(schemaId);
 
-        const deletedTableIds = affectedTableIds.filter(
-          (id) => !(id in snapshots),
-        );
+      async function refresh(tableIds: string[]) {
+        const beforeRefresh = existingOnly
+          ? queryClient.getQueryData<SchemaSnapshotsResponse>(queryKey)
+              ?.snapshots
+          : undefined;
+        const conflicts: string[] = [];
+        const snapshots = await getTableSnapshots(tableIds, {
+          errorPolicy: isRecovery ? 'suppress-toast' : 'default',
+        });
 
-        queryClient.setQueryData<SchemaSnapshotsResponse>(
-          erdKeys.schemaSnapshots(schemaId),
-          (old) => {
-            const knownRevision =
-              collaborationStore.getSchemaRevision(schemaId);
+        queryClient.setQueryData<SchemaSnapshotsResponse>(queryKey, (old) => {
+          const knownRevision = collaborationStore.getSchemaRevision(schemaId);
 
-            if (!old) {
-              return {
-                currentRevision: knownRevision ?? 0,
-                snapshots,
-              };
-            }
-
-            const updated = { ...old.snapshots, ...snapshots };
-            deletedTableIds.forEach((id) => delete updated[id]);
-
+          if (!old) {
+            if (existingOnly) return;
             return {
-              currentRevision:
-                knownRevision === null
-                  ? old.currentRevision
-                  : Math.max(old.currentRevision, knownRevision),
-              snapshots: updated,
+              currentRevision: knownRevision ?? 0,
+              snapshots,
             };
-          },
-        );
+          }
+
+          const updated = { ...old.snapshots };
+          for (const id of tableIds) {
+            // Moves and rollbacks only refresh existing, unchanged tables.
+            if (existingOnly && !old.snapshots[id]) continue;
+            if (existingOnly && old.snapshots[id] !== beforeRefresh?.[id]) {
+              if (options?.mode === 'move') conflicts.push(id);
+              continue;
+            }
+            if (snapshots[id]) updated[id] = snapshots[id];
+            else delete updated[id];
+          }
+
+          return {
+            currentRevision:
+              knownRevision === null
+                ? old.currentRevision
+                : Math.max(old.currentRevision, knownRevision),
+            snapshots: updated,
+          };
+        });
+        return conflicts;
+      }
+
+      try {
+        const conflicts = await refresh(affectedTableIds);
+        if (conflicts.length) await refresh(conflicts);
       } catch (error) {
         reportUnexpectedError(error, {
           context: 'Unexpected diagram cache refresh failure.',
         });
-        queryClient.invalidateQueries({
+        await queryClient.invalidateQueries({
           queryKey: erdKeys.schemaSnapshots(schemaId),
+          refetchType: isRecovery ? 'none' : 'active',
         });
       }
     },
-    [schemaId, queryClient],
+    [queryClient],
+  );
+};
+
+export const useErdCache = (schemaId: string) => {
+  const queryClient = useQueryClient();
+  const updateTables = useUpdateAffectedTables();
+  const updateAffectedTables = useCallback(
+    (tableIds: string[], options?: RefreshOptions) =>
+      updateTables(schemaId, tableIds, options),
+    [schemaId, updateTables],
   );
 
   const removeAndUpdate = useCallback(

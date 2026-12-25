@@ -24,7 +24,9 @@ export class PreviewStore {
   addPreview(entry: PreviewEntry) {
     this.previews.set(entry.previewId, entry);
 
-    if (entry.ttlMs !== null) {
+    if (entry.ttlMs === null) {
+      this.clearTimer(entry.previewId);
+    } else {
       this.scheduleTtl(entry.previewId, entry.ttlMs);
     }
   }

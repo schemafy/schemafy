@@ -8,11 +8,14 @@ import {
   applyNodeChanges,
   type Node,
   type NodeChange,
+  type OnNodeDrag,
   type Edge,
   type EdgeChange,
   type Connection,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
+import { useSelectedSchema } from '../contexts';
+import type { useTableDrag } from '../hooks/useTableDrag';
 import type { TableData } from '../types';
 import type { MemoData } from '@/features/memo/hooks/memo.helper';
 import { TableNode } from './TableNode/index';
@@ -65,8 +68,7 @@ interface ReactFlowCanvasProps {
   memos: Node<MemoData>[];
   relationships: Edge[];
   activeTool: string;
-  onTableDrag: (event: React.MouseEvent, node: Node<TableData>) => void;
-  onTableDragStop: (event: React.MouseEvent, node: Node<TableData>) => void;
+  tableDrag: ReturnType<typeof useTableDrag>;
   onTablesDelete: (nodes: Node<TableData>[]) => void;
   onMemosChange: (changes: NodeChange[]) => void;
   onRelationshipsChange: (changes: EdgeChange[]) => void;
@@ -87,8 +89,7 @@ const ReactFlowCanvasComponent = ({
   memos,
   relationships,
   activeTool,
-  onTableDrag,
-  onTableDragStop,
+  tableDrag,
   onTablesDelete,
   onMemosChange,
   onRelationshipsChange,
@@ -99,6 +100,7 @@ const ReactFlowCanvasComponent = ({
   handleMouseMove,
   canEditProject,
 }: ReactFlowCanvasProps) => {
+  const { selectedSchemaId } = useSelectedSchema();
   const tableIds = useMemo(() => new Set(tables.map((t) => t.id)), [tables]);
   const memoIds = useMemo(() => new Set(memos.map((m) => m.id)), [memos]);
 
@@ -113,6 +115,9 @@ const ReactFlowCanvasComponent = ({
 
       const nextNodes = [...tables, ...memos].map((node) => {
         const prev = previousNodeMap.get(node.id);
+        const draft = tableDrag.position(node.id);
+        if (draft)
+          return { ...node, position: draft, measured: prev?.measured };
         if (!prev || prev === node) return prev ?? node;
 
         if (
@@ -123,22 +128,36 @@ const ReactFlowCanvasComponent = ({
           return prev;
         }
 
+        if (node.type === 'table' && prev.measured)
+          return { ...node, measured: prev.measured };
         return node;
       });
 
       return areSameNodes(previousNodes, nextNodes) ? previousNodes : nextNodes;
     });
-  }, [tables, memos]);
+  }, [tables, memos, tableDrag]);
 
   const handleNodesChange = useCallback(
     (changes: NodeChange[]) => {
-      setLocalNodes((nds) => applyNodeChanges(changes, nds));
+      const positions = changes.filter((change) => change.type === 'position');
+      const isTableGroup =
+        positions.length > 1 && positions.some(({ id }) => tableIds.has(id));
+      const accepted = changes.filter((change) => {
+        if (change.type !== 'position') return true;
+        if (isTableGroup) return false;
+        return (
+          change.dragging === undefined ||
+          !tableIds.has(change.id) ||
+          tableDrag.isDragging(change.id)
+        );
+      });
+      setLocalNodes((nds) => applyNodeChanges(accepted, nds));
 
       if (!canEditProject) return;
 
       const memoChanges: NodeChange[] = [];
 
-      changes.forEach((change) => {
+      accepted.forEach((change) => {
         if (!('id' in change)) return;
         if (change.type === 'position' && change.dragging) return;
 
@@ -149,25 +168,32 @@ const ReactFlowCanvasComponent = ({
 
       if (memoChanges.length > 0) onMemosChange(memoChanges);
     },
-    [canEditProject, memoIds, onMemosChange],
+    [canEditProject, memoIds, onMemosChange, tableDrag, tableIds],
   );
 
-  const handleNodeDragStop = useCallback(
-    (event: React.MouseEvent, node: Node) => {
-      if (tableIds.has(node.id)) {
-        onTableDragStop(event, node as Node<TableData>);
-      }
+  const handleNodeDragStart = useCallback<OnNodeDrag>(
+    (_, node, draggedNodes) => {
+      if (!canEditProject || !tableIds.has(node.id)) return;
+      if (draggedNodes.length > 1) return;
+      tableDrag.start(node.id, node.position);
     },
-    [tableIds, onTableDragStop],
+    [canEditProject, tableDrag, tableIds],
   );
 
-  const handleNodeDrag = useCallback(
-    (event: React.MouseEvent, node: Node) => {
-      if (tableIds.has(node.id)) {
-        onTableDrag(event, node as Node<TableData>);
-      }
+  const handleNodeDrag = useCallback<OnNodeDrag>(
+    (_, node) => {
+      if (!tableIds.has(node.id)) return;
+      tableDrag.move(node.id, node.position);
     },
-    [onTableDrag, tableIds],
+    [tableDrag, tableIds],
+  );
+
+  const handleNodeDragStop = useCallback<OnNodeDrag>(
+    (_, node) => {
+      if (!tableIds.has(node.id)) return;
+      tableDrag.stop(node.id, node.position);
+    },
+    [tableDrag, tableIds],
   );
 
   const handleNodesDelete = useCallback(
@@ -189,14 +215,33 @@ const ReactFlowCanvasComponent = ({
 
   return (
     <div
+      onTouchMoveCapture={(event) => {
+        // React Flow aborts a multi-touch drag without firing onNodeDragStop.
+        if (event.touches.length < 2) return;
+        for (const table of tables) {
+          if (!tableDrag.isDragging(table.id)) continue;
+          tableDrag.cancelDrag(table.id);
+          const position = tableDrag.position(table.id) ?? table.position;
+          setLocalNodes((nodes) =>
+            nodes.map((node) =>
+              node.id === table.id
+                ? { ...node, position, dragging: false }
+                : node,
+            ),
+          );
+        }
+      }}
       style={{ cursor: activeTool === 'hand' ? 'grab' : 'default' }}
       className="h-full w-full bg-schemafy-canvas"
     >
       <RelationshipMarker />
+      {/* Rebuild handle bounds after a schema load suspends the canvas. */}
       <ReactFlow
+        key={selectedSchemaId}
         nodes={localNodes}
         edges={relationships}
         onNodesChange={handleNodesChange}
+        onNodeDragStart={handleNodeDragStart}
         onNodeDrag={handleNodeDrag}
         onNodeDragStop={handleNodeDragStop}
         onNodesDelete={handleNodesDelete}

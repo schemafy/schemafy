@@ -42,7 +42,7 @@ export const Layout = () => {
     select: (state) =>
       state.matches.some((match) => match.routeId === '/project/$projectId') &&
       !state.matches.some(
-        (match) => match.globalNotFound || match.status === 'notFound',
+        (match) => match._notFound || match.status === 'notFound',
       ),
   });
   const isWorkspacePage = pathname.startsWith('/workspace');

@@ -1,9 +1,8 @@
 import { memo, type ComponentType, useState } from 'react';
-import { observer } from 'mobx-react-lite';
 import { RelationshipSelector } from './RelationshipSelector';
 import { SearchEntitiesDialog } from './SearchEntitiesDialog';
 import type { RelationshipConfig } from '../types';
-import { useUndoRedo } from '../hooks/useUndoRedo';
+import type { useUndoRedo } from '../hooks/useUndoRedo';
 import { Button, Tooltip, TooltipContent, TooltipTrigger } from '@/components';
 import {
   Hand,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react';
 
 interface ToolbarProps {
+  undoRedo: ReturnType<typeof useUndoRedo>;
   setActiveTool: (toolId: string) => void;
   activeTool: string;
   relationshipConfig: RelationshipConfig;
@@ -43,15 +43,15 @@ const TOOLS = [
   { id: 'search', name: 'Search', icon: Search },
 ];
 
-const ToolbarComponent = observer(
+export const Toolbar = memo(
   ({
+    undoRedo: { handleUndo, handleRedo, canUndo, canRedo },
     setActiveTool,
     activeTool,
     relationshipConfig,
     onRelationshipConfigChange,
   }: ToolbarProps) => {
     const [isSearchDialogOpen, setIsSearchDialogOpen] = useState(false);
-    const { handleUndo, handleRedo, canUndo, canRedo } = useUndoRedo();
 
     const handleToolClick = (toolId: string) => {
       if (toolId === 'search') {
@@ -114,8 +114,6 @@ const ToolbarComponent = observer(
     );
   },
 );
-
-export const Toolbar = memo(ToolbarComponent);
 
 const UndoRedoButton = ({
   onClick,
