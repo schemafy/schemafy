@@ -14,6 +14,8 @@ import com.schemafy.api.erd.controller.dto.response.SchemaSnapshotsResponse;
 import com.schemafy.api.erd.service.SchemaSnapshotOrchestrator;
 import com.schemafy.api.project.controller.dto.response.PublicShareErdResponse;
 import com.schemafy.core.common.exception.DomainException;
+import com.schemafy.core.erd.schema.application.port.in.GetSchemaQuery;
+import com.schemafy.core.erd.schema.application.port.in.GetSchemaUseCase;
 import com.schemafy.core.erd.schema.application.port.in.GetSchemasByProjectIdQuery;
 import com.schemafy.core.erd.schema.application.port.in.GetSchemasByProjectIdUseCase;
 import com.schemafy.core.erd.schema.domain.Schema;
@@ -33,16 +35,19 @@ import reactor.core.publisher.Mono;
 public class PublicShareErdOrchestrator {
 
   private final AccessShareLinkUseCase accessShareLinkUseCase;
+  private final GetSchemaUseCase getSchemaUseCase;
   private final GetSchemasByProjectIdUseCase getSchemasByProjectIdUseCase;
   private final SchemaSnapshotOrchestrator schemaSnapshotOrchestrator;
   private final TransactionalOperator readTransaction;
 
   public PublicShareErdOrchestrator(
       AccessShareLinkUseCase accessShareLinkUseCase,
+      GetSchemaUseCase getSchemaUseCase,
       GetSchemasByProjectIdUseCase getSchemasByProjectIdUseCase,
       SchemaSnapshotOrchestrator schemaSnapshotOrchestrator,
       ReactiveTransactionManager transactionManager) {
     this.accessShareLinkUseCase = accessShareLinkUseCase;
+    this.getSchemaUseCase = getSchemaUseCase;
     this.getSchemasByProjectIdUseCase = getSchemasByProjectIdUseCase;
     this.schemaSnapshotOrchestrator = schemaSnapshotOrchestrator;
     this.readTransaction = createReadTransaction(transactionManager);
@@ -57,9 +62,9 @@ public class PublicShareErdOrchestrator {
 
   public Mono<SchemaSnapshotsResponse> getSchemaSnapshots(
       AccessShareLinkQuery query, String schemaId) {
-    return readSharedProject(query, projectId -> findSchemas(projectId)
-        .filter(schema -> schema.id().equals(schemaId))
-        .next()
+    return readSharedProject(query, projectId -> getSchemaUseCase
+        .getSchema(new GetSchemaQuery(schemaId))
+        .filter(schema -> schema.projectId().equals(projectId))
         .switchIfEmpty(Mono.error(() -> new DomainException(
             SchemaErrorCode.NOT_FOUND, "Schema not found: " + schemaId)))
         .flatMap(schema -> schemaSnapshotOrchestrator

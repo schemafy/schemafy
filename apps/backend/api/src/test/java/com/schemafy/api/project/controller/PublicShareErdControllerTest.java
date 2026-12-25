@@ -233,10 +233,13 @@ class PublicShareErdControllerTest extends ProjectHttpTestSupport {
     saveShareLink(otherProject, "b");
     String otherSchemaId = createSchema(otherProject, "secret");
 
-    assertError(HttpStatus.NOT_FOUND, SchemaErrorCode.NOT_FOUND.code(),
-        SNAPSHOTS_PATH, shareLink.getCode(), otherSchemaId);
-    assertError(HttpStatus.NOT_FOUND, SchemaErrorCode.NOT_FOUND.code(),
-        SNAPSHOTS_PATH, shareLink.getCode(), nextId());
+    for (String schemaId : new String[] { otherSchemaId, nextId() }) {
+      webTestClient.get().uri(SNAPSHOTS_PATH, shareLink.getCode(), schemaId)
+          .exchange()
+          .expectStatus().isNotFound().expectBody()
+          .jsonPath("$.reason").isEqualTo(SchemaErrorCode.NOT_FOUND.code())
+          .jsonPath("$.detail").isEqualTo("Schema not found: " + schemaId);
+    }
   }
 
   private void assertError(HttpStatus status, String reason, String path,
