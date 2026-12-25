@@ -14,7 +14,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '../../Select';
-import { useProject } from '@/features/project/hooks/useProject';
+import { ProjectShareLink } from '@/features/project/components/ProjectShareLink';
+import type { useProjectShareLink } from '@/features/project/hooks/useProjectShareLink';
+import { useUpdateProjectShareLinkMutation } from '@/features/project/hooks/useProjectMutations';
 import { useProjectInvitations } from '@/features/project/hooks/useProjectInvitations';
 import { useProjectMembers } from '@/features/project/hooks/useProjectMembers';
 import { ProjectMembersDialog } from '@/features/project/components/ProjectMembersDialog';
@@ -69,18 +71,27 @@ const RoleSelect = ({
   );
 };
 
-export const ShareContents = ({ projectId }: { projectId: string }) => {
+type ShareContentsProps = {
+  projectId: string;
+  currentUserRole?: string;
+  linkQuery: ReturnType<typeof useProjectShareLink>;
+};
+
+export const ShareContents = ({
+  projectId,
+  currentUserRole = 'VIEWER',
+  linkQuery,
+}: ShareContentsProps) => {
   const [email, setEmail] = useState('');
   const [inviteRole, setInviteRole] = useState('VIEWER');
   const [isMembersDialogOpen, setIsMembersDialogOpen] = useState(false);
   const [removeTarget, setRemoveTarget] =
     useState<ProjectMemberResponse | null>(null);
 
-  const { project } = useProject(projectId);
+  const updateLink = useUpdateProjectShareLinkMutation(projectId);
   const { members, membersData, updateMemberRole, removeMember } =
     useProjectMembers(projectId, 0, MEMBER_PREVIEW_SIZE);
 
-  const currentUserRole = project?.currentUserRole ?? 'VIEWER';
   const canManageMembers = currentUserRole === 'ADMIN';
   const currentUserId = authStore.user?.id;
   const { createInvitation, isCreatingInvitation } = useProjectInvitations(
@@ -112,7 +123,11 @@ export const ShareContents = ({ projectId }: { projectId: string }) => {
   };
 
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open && canManageMembers) void linkQuery.refetchShareLink();
+      }}
+    >
       <DropdownMenuTrigger asChild>
         <Button
           variant={'none'}
@@ -126,7 +141,16 @@ export const ShareContents = ({ projectId }: { projectId: string }) => {
       </DropdownMenuTrigger>
       <DropdownMenuContent
         align="end"
-        className="flex w-[calc(100vw-2rem)] min-w-0 flex-col gap-3 font-body-xs sm:w-auto sm:min-w-[24rem]"
+        className="flex w-[calc(100vw-2rem)] min-w-0 flex-col gap-3 font-body-xs sm:w-[28rem]"
+        onKeyDownCapture={(event) => {
+          if (
+            event.key === 'Tab' &&
+            event.target instanceof Node &&
+            event.currentTarget.contains(event.target)
+          ) {
+            event.stopPropagation();
+          }
+        }}
       >
         <div className="flex flex-col gap-0.5">
           <span className="font-overline-xs text-schemafy-text">
@@ -136,6 +160,9 @@ export const ShareContents = ({ projectId }: { projectId: string }) => {
             Manage project members and invitations.
           </span>
         </div>
+        {canManageMembers && (
+          <ProjectShareLink query={linkQuery} update={updateLink} />
+        )}
         {canManageMembers && (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-[minmax(0,1fr)_6.75rem_5.5rem] sm:items-center">
             <input

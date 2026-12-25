@@ -3,6 +3,7 @@ import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
   UpdateProjectMemberRoleRequest,
+  UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
 } from '../api';
 import {
@@ -15,6 +16,7 @@ import {
   removeMember,
   updateMemberRole,
   updateProject,
+  updateProjectShareLink,
 } from '../api';
 import { projectKeys } from './query-keys';
 
@@ -50,6 +52,20 @@ export const useUpdateProjectMutation = (workspaceId: string) => {
       queryClient.invalidateQueries({
         queryKey: projectKeys.lists(workspaceId),
       });
+    },
+  });
+};
+
+export const useUpdateProjectShareLinkMutation = (projectId: string) => {
+  const queryClient = useQueryClient();
+  const queryKey = projectKeys.shareLink(projectId);
+
+  return useMutation({
+    mutationFn: (data: UpdateProjectShareLinkRequest) =>
+      updateProjectShareLink(projectId, data),
+    onSuccess: async (shareLink) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, shareLink);
     },
   });
 };

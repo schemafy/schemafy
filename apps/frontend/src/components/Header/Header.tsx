@@ -1,8 +1,8 @@
-import { Link } from '@tanstack/react-router';
+import { Link, useMatch } from '@tanstack/react-router';
 import { cn } from '@/lib';
 import { logoImg } from '@/assets';
 import { authStore } from '@/store/auth.store';
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { observer } from 'mobx-react-lite';
 import { LoadingSpinner } from '@/components';
 import { CanvasHeader } from './CanvasHeader';
@@ -10,22 +10,43 @@ import { DashboardHeader } from './DashboardHeader';
 import { LandingHeader } from './LandingHeader';
 
 export const Header = observer(
-  ({ isCanvasPage }: { isCanvasPage: boolean }) => {
+  ({
+    isCanvasPage = false,
+    children,
+  }: {
+    isCanvasPage?: boolean;
+    children?: ReactNode;
+  }) => {
     const { isAuthLoading, accessToken, user, isInitialized } = authStore;
+
+    const shareMatch = useMatch({
+      from: '/share/$code',
+      shouldThrow: false,
+    });
 
     const contents = useMemo(() => {
       if (isCanvasPage) return <CanvasHeader />;
       if (isAuthLoading || !isInitialized)
         return <LoadingSpinner className="h-5 w-5" />;
-      if (accessToken && user) return <DashboardHeader />;
+      if (accessToken && user) {
+        if (shareMatch) return <Link to="/workspace">Projects</Link>;
+        return <DashboardHeader />;
+      }
       return <LandingHeader />;
-    }, [isCanvasPage, isAuthLoading, accessToken, user, isInitialized]);
+    }, [
+      isCanvasPage,
+      shareMatch,
+      isAuthLoading,
+      accessToken,
+      user,
+      isInitialized,
+    ]);
 
     return (
       <header className="sticky top-0 z-50 flex w-full justify-center border-b border-schemafy-glass-border bg-schemafy-panel/90 backdrop-blur-xl">
         <div
           className={cn(
-            !isCanvasPage && 'max-w-[1280px]',
+            !isCanvasPage && !shareMatch && 'max-w-[1280px]',
             'z-50 flex w-full min-w-0 items-center justify-between gap-3 px-4 py-3 transition-all duration-200 sm:gap-4 sm:px-6 lg:px-10',
           )}
         >
@@ -41,7 +62,15 @@ export const Header = observer(
               </h1>
             </div>
           </Link>
-          <div className="flex min-w-0 flex-1 justify-end">{contents}</div>
+          {children}
+          <div
+            className={cn(
+              'flex justify-end',
+              children ? 'shrink-0' : 'min-w-0 flex-1',
+            )}
+          >
+            {contents}
+          </div>
         </div>
       </header>
     );

@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { BackendClientService } from '../common/backend-client/backend-client.service';
+import type { SchemaSnapshotsResponse } from '../erd/erd.types';
 import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
@@ -7,8 +8,12 @@ import type {
   ProjectInvitationResponse,
   ProjectMemberResponse,
   ProjectResponse,
+  ProjectShareLinkResponse,
   ProjectSummaryResponse,
+  PublicShareErdResponse,
+  ShareLinkAccessResponse,
   UpdateProjectMemberRoleRequest,
+  UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
 } from './project.types';
 import { PageResponse } from '../common/types/api-response.types';
@@ -59,6 +64,33 @@ export class ProjectService {
     return response.data;
   }
 
+  async getShareLinkAccess(code: string): Promise<ShareLinkAccessResponse> {
+    const { data } =
+      await this.backendClient.client.get<ShareLinkAccessResponse>(
+        `/public/api/v1.0/share/${encodeURIComponent(code)}`,
+      );
+    return data;
+  }
+
+  async getPublicShareErd(code: string): Promise<PublicShareErdResponse> {
+    const { data } =
+      await this.backendClient.client.get<PublicShareErdResponse>(
+        `/public/api/v1.0/share/${encodeURIComponent(code)}/erd`,
+      );
+    return data;
+  }
+
+  async getPublicSchemaSnapshots(
+    code: string,
+    schemaId: string,
+  ): Promise<SchemaSnapshotsResponse> {
+    const { data } =
+      await this.backendClient.client.get<SchemaSnapshotsResponse>(
+        `/public/api/v1.0/share/${encodeURIComponent(code)}/schemas/${encodeURIComponent(schemaId)}/snapshots`,
+      );
+    return data;
+  }
+
   async getProject(
     projectId: string,
     authHeader: string,
@@ -67,6 +99,32 @@ export class ProjectService {
       `/api/v1.0/projects/${projectId}`,
       this.backendClient.getAuthConfig(authHeader),
     );
+    return response.data;
+  }
+
+  async getProjectShareLink(
+    projectId: string,
+    authHeader: string,
+  ): Promise<ProjectShareLinkResponse> {
+    const response =
+      await this.backendClient.client.get<ProjectShareLinkResponse>(
+        `/api/v1.0/projects/${projectId}/share-link`,
+        this.backendClient.getAuthConfig(authHeader),
+      );
+    return response.data;
+  }
+
+  async updateProjectShareLink(
+    projectId: string,
+    data: UpdateProjectShareLinkRequest,
+    authHeader: string,
+  ): Promise<ProjectShareLinkResponse> {
+    const response =
+      await this.backendClient.client.patch<ProjectShareLinkResponse>(
+        `/api/v1.0/projects/${projectId}/share-link`,
+        data,
+        this.backendClient.getAuthConfig(authHeader),
+      );
     return response.data;
   }
 

@@ -10,8 +10,11 @@ export const isAuthenticated = () => {
   return hasAuthSession;
 };
 
-export const ensureAuthInitialized = async () => {
-  if (authStore.isInitialized) {
+export const ensureAuthInitialized = async ({ retryFailed = false } = {}) => {
+  if (
+    authStore.isInitialized &&
+    !(retryFailed && authStore.sessionRestoreFailed)
+  ) {
     return isAuthenticated();
   }
 
@@ -26,7 +29,8 @@ export const ensureAuthInitialized = async () => {
 
         return true;
       } catch (error) {
-        clearAuthSession();
+        // A failed token refresh already cleared the session with its own error.
+        if (authStore.accessToken) clearAuthSession(error);
         reportUnexpectedError(error, {
           context: 'Failed to restore the auth session during app bootstrap.',
         });

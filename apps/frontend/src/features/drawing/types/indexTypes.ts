@@ -60,7 +60,7 @@ export interface IndexRowProps {
 export interface ViewModeIndexProps {
   index: IndexDataType;
   tableColumns: Array<{ id: string; name: string }>;
-  indexCapabilities: IndexCapabilities;
+  indexCapabilities?: IndexCapabilities;
 }
 
 export interface EditModeIndexProps {

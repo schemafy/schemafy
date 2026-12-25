@@ -1,4 +1,8 @@
-import { apiClient, type PageResponse } from '@/lib/api';
+import {
+  apiClient,
+  type PageResponse,
+  type RequestConfigWithMeta,
+} from '@/lib/api';
 import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
@@ -6,8 +10,10 @@ import type {
   ProjectInvitationResponse,
   ProjectMemberResponse,
   ProjectResponse,
+  ProjectShareLinkResponse,
   ProjectSummaryResponse,
   UpdateProjectMemberRoleRequest,
+  UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
 } from './types';
 
@@ -47,9 +53,31 @@ export const getMySharedProjects = async (
 
 export const getProject = async (
   projectId: string,
+  config?: RequestConfigWithMeta,
 ): Promise<ProjectResponse> => {
   const response = await apiClient.get<ProjectResponse>(
     `/projects/${projectId}`,
+    config,
+  );
+  return response.data;
+};
+
+export const getProjectShareLink = async (
+  projectId: string,
+): Promise<ProjectShareLinkResponse> => {
+  const response = await apiClient.get<ProjectShareLinkResponse>(
+    `/projects/${projectId}/share-link`,
+  );
+  return response.data;
+};
+
+export const updateProjectShareLink = async (
+  projectId: string,
+  data: UpdateProjectShareLinkRequest,
+): Promise<ProjectShareLinkResponse> => {
+  const response = await apiClient.patch<ProjectShareLinkResponse>(
+    `/projects/${projectId}/share-link`,
+    data,
   );
   return response.data;
 };

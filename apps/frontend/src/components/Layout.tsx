@@ -1,4 +1,4 @@
-import { Outlet, useRouterState } from '@tanstack/react-router';
+import { Outlet, useMatch, useRouterState } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { cn } from '@/lib';
 import { Header } from './Header';
@@ -45,9 +45,18 @@ export const Layout = () => {
         (match) => match.globalNotFound || match.status === 'notFound',
       ),
   });
+  const shareMatch = useMatch({ from: '/share/$code', shouldThrow: false });
   const isWorkspacePage = pathname.startsWith('/workspace');
 
   if (isCanvasPage) return <Outlet />;
+
+  if (shareMatch) {
+    return (
+      <div className="layout flex h-dvh w-full flex-col bg-schemafy-bg">
+        <Outlet />
+      </div>
+    );
+  }
 
   return (
     <AppLayout isWorkspacePage={isWorkspacePage}>

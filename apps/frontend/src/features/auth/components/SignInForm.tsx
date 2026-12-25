@@ -45,9 +45,10 @@ const validationRules: ValidationRules<SignInFormValues> = {
 
 interface SignInFormProps {
   oauthError: string | null;
+  shareCode?: string;
 }
 
-export const SignInForm = ({ oauthError }: SignInFormProps) => {
+export const SignInForm = ({ oauthError, shareCode }: SignInFormProps) => {
   const { form, errors, handleChange, handleBlur, resetForm } = useFormState(
     initialForm,
     validationRules,
@@ -56,7 +57,7 @@ export const SignInForm = ({ oauthError }: SignInFormProps) => {
   const navigate = useNavigate();
 
   const handleGithubLogin = () => {
-    gitHubLogin();
+    gitHubLogin(shareCode);
   };
 
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -76,7 +77,15 @@ export const SignInForm = ({ oauthError }: SignInFormProps) => {
 
       authStore.setUser(user);
       resetForm();
-      navigate({ to: '/' });
+      if (shareCode) {
+        await navigate({
+          to: '/share/$code',
+          params: { code: shareCode },
+          replace: true,
+        });
+      } else {
+        await navigate({ to: '/' });
+      }
     } catch (error) {
       reportUnexpectedError(error, {
         context: 'Unexpected sign-in form failure.',

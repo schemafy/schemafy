@@ -6,6 +6,11 @@ export class AuthStore {
   user: AuthResponse | null = null;
   isAuthLoading: boolean = false;
   isInitialized: boolean = false;
+  sessionRestoreFailed = false;
+
+  setSessionRestoreFailed(failed: boolean) {
+    this.sessionRestoreFailed = failed;
+  }
 
   constructor() {
     makeAutoObservable(this);
@@ -17,6 +22,7 @@ export class AuthStore {
 
   setUser(user: AuthResponse | null) {
     this.user = user;
+    this.sessionRestoreFailed = false;
   }
 
   setAuthLoading(value: boolean) {

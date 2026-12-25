@@ -1,3 +1,8 @@
+import type {
+  SchemaResponse,
+  SchemaSnapshotsResponse,
+} from '@/features/drawing/api';
+
 export type ProjectResponse = {
   id: string;
   workspaceId: string;
@@ -7,6 +12,27 @@ export type ProjectResponse = {
   createdAt: string;
   updatedAt: string;
   currentUserRole: string;
+};
+
+export type ShareLinkAccessResponse = {
+  projectId: string;
+  projectName: string;
+  description?: string | null;
+};
+
+export type PublicShareErdResponse = {
+  schemas: SchemaResponse[];
+  initialSchemaId: string | null;
+  initialSnapshot: SchemaSnapshotsResponse | null;
+};
+
+export type ProjectShareLinkResponse = {
+  code: string | null;
+  isActive: boolean;
+};
+
+export type UpdateProjectShareLinkRequest = {
+  isActive: boolean;
 };
 
 export type ProjectSummaryResponse = {
