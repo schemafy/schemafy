@@ -3,6 +3,7 @@ package com.schemafy.core.erd.schema.adapter.out.persistence;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.data.r2dbc.DataR2dbcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.r2dbc.core.DatabaseClient;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -11,6 +12,7 @@ import org.junit.jupiter.api.Test;
 
 import com.schemafy.core.common.exception.DomainException;
 import com.schemafy.core.config.R2dbcTestConfiguration;
+import com.schemafy.core.erd.schema.domain.Schema;
 import com.schemafy.core.erd.schema.domain.exception.SchemaErrorCode;
 import com.schemafy.core.erd.schema.fixture.SchemaFixture;
 
@@ -28,6 +30,9 @@ class SchemaPersistenceAdapterTest {
 
   @Autowired
   SchemaRepository schemaRepository;
+
+  @Autowired
+  DatabaseClient databaseClient;
 
   @BeforeEach
   void setUp() {
@@ -79,6 +84,52 @@ class SchemaPersistenceAdapterTest {
     void returnsEmptyWhenNotExists() {
       StepVerifier.create(sut.findSchemaById("non-existent-id"))
           .verifyComplete();
+    }
+
+  }
+
+  @Nested
+  @DisplayName("findSchemasByProjectId 메서드는")
+  class FindSchemasByProjectId {
+
+    private static final String FIRST_ID = "01ARZ3NDEKTSV4RRFFQ69G5FA1";
+    private static final String SECOND_ID = "01ARZ3NDEKTSV4RRFFQ69G5FA2";
+    private static final String THIRD_ID = "01ARZ3NDEKTSV4RRFFQ69G5FA3";
+
+    @Test
+    @DisplayName("생성일 오름차순으로 반환한다")
+    void ordersByCreatedAt() {
+      saveSchemaCreatedAt(FIRST_ID, "2026-01-03 00:00:00");
+      saveSchemaCreatedAt(SECOND_ID, "2026-01-01 00:00:00");
+      saveSchemaCreatedAt(THIRD_ID, "2026-01-02 00:00:00");
+
+      StepVerifier.create(sut.findSchemasByProjectId(SchemaFixture.DEFAULT_PROJECT_ID)
+          .map(Schema::id))
+          .expectNext(SECOND_ID, THIRD_ID, FIRST_ID)
+          .verifyComplete();
+    }
+
+    @Test
+    @DisplayName("생성일이 같으면 ID 오름차순으로 반환한다")
+    void ordersByIdWhenCreatedAtIsSame() {
+      saveSchemaCreatedAt(THIRD_ID, "2026-01-01 00:00:00");
+      saveSchemaCreatedAt(FIRST_ID, "2026-01-01 00:00:00");
+      saveSchemaCreatedAt(SECOND_ID, "2026-01-01 00:00:00");
+
+      StepVerifier.create(sut.findSchemasByProjectId(SchemaFixture.DEFAULT_PROJECT_ID)
+          .map(Schema::id))
+          .expectNext(FIRST_ID, SECOND_ID, THIRD_ID)
+          .verifyComplete();
+    }
+
+    private void saveSchemaCreatedAt(String id, String createdAt) {
+      sut.createSchema(SchemaFixture.schemaWithId(id)).block();
+      databaseClient.sql("UPDATE db_schemas SET created_at = '" + createdAt
+          + "' WHERE id = :id")
+          .bind("id", id)
+          .fetch()
+          .rowsUpdated()
+          .block();
     }
 
   }

@@ -38,8 +38,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 @DisplayName("ProjectController 통합 테스트")
 class ProjectControllerTest extends ProjectHttpTestSupport {
 
-  private static final String PUBLIC_API_PREFIX = ApiPath.PUBLIC_API.replace("{version}", "v1.0");
-
   @Autowired
   private WebTestClient webTestClient;
 
@@ -833,7 +831,7 @@ class ProjectControllerTest extends ProjectHttpTestSupport {
             ProjectApiSnippets.projectShareLinkResponse()))
         .jsonPath("$.id").doesNotExist()
         .jsonPath("$.code").isEqualTo(null)
-        .jsonPath("$.url").isEqualTo(null)
+        .jsonPath("$.url").doesNotExist()
         .jsonPath("$.isActive").isEqualTo(false);
 
     webTestClient.patch().uri(projectBasePath + "/{projectId}/share-link", project.getId())
@@ -848,7 +846,7 @@ class ProjectControllerTest extends ProjectHttpTestSupport {
             ProjectApiSnippets.projectShareLinkResponse()))
         .jsonPath("$.id").doesNotExist()
         .jsonPath("$.code").isNotEmpty()
-        .jsonPath("$.url").value(url -> assertThat(url.toString()).contains(PUBLIC_API_PREFIX + "/share/"))
+        .jsonPath("$.url").doesNotExist()
         .jsonPath("$.isActive").isEqualTo(true);
 
     var shareLink = shareLinkRepository.findByProjectIdAndNotDeleted(project.getId()).block();
@@ -860,9 +858,7 @@ class ProjectControllerTest extends ProjectHttpTestSupport {
         .expectStatus().isOk().expectBody()
         .jsonPath("$.id").doesNotExist()
         .jsonPath("$.code").isEqualTo(shareLink.getCode())
-        .jsonPath("$.url").value(url -> assertThat(url.toString())
-            .endsWith("/" + shareLink.getCode())
-            .doesNotContain(shareLink.getId()))
+        .jsonPath("$.url").doesNotExist()
         .jsonPath("$.isActive").isEqualTo(true);
 
     webTestClient.patch().uri(projectBasePath + "/{projectId}/share-link", project.getId())
@@ -877,8 +873,7 @@ class ProjectControllerTest extends ProjectHttpTestSupport {
             ProjectApiSnippets.projectShareLinkResponse()))
         .jsonPath("$.id").doesNotExist()
         .jsonPath("$.code").isEqualTo(shareLink.getCode())
-        .jsonPath("$.url").value(url -> assertThat(url.toString())
-            .endsWith("/" + shareLink.getCode()))
+        .jsonPath("$.url").doesNotExist()
         .jsonPath("$.isActive").isEqualTo(false);
   }
 
