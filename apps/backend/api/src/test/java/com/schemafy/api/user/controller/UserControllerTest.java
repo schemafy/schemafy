@@ -148,9 +148,7 @@ class UserControllerTest extends UserHttpTestSupport {
         .exchange()
         .expectStatus().isNoContent();
 
-    webTestClient
-        .mutateWith(mockUser(withdrawn.id()))
-        .get()
+    webTestClient.get()
         .uri(API_BASE_PATH + "/users/{userId}", withdrawn.id())
         .header("Authorization", "Bearer " + accessToken)
         .exchange()
