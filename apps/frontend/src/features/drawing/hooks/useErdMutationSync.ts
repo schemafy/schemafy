@@ -1,8 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
+import type { ReceiveErdMutated } from '@/features/collaboration/api';
 import { collaborationStore } from '@/store/collaboration.store';
 import { previewStore } from '@/store/preview.store';
 import type {
+  PreviewEntry,
   TablePositionPreviewEntry,
   RelationshipExtraPreviewEntry,
 } from '@/store/preview.types';
@@ -14,6 +16,44 @@ type MovePreview = TablePositionPreviewEntry | RelationshipExtraPreviewEntry;
 
 const DEBOUNCE_MS = 300;
 
+function isSameMoveTarget(a: MovePreview, b: MovePreview) {
+  if (a.schemaId !== b.schemaId) return false;
+  if (a.kind === 'TABLE_POSITION' && b.kind === 'TABLE_POSITION') {
+    return a.tableId === b.tableId;
+  }
+  if (a.kind === 'RELATIONSHIP_EXTRA' && b.kind === 'RELATIONSHIP_EXTRA') {
+    return a.relationshipId === b.relationshipId;
+  }
+  return false;
+}
+
+function getAffectedMovePreviews(
+  event: ReceiveErdMutated,
+  snapshots: SchemaSnapshotsResponse['snapshots'] | undefined,
+  entries: Iterable<PreviewEntry>,
+) {
+  const { schemaId, sessionId, affectedTableIds } = event;
+
+  return [...entries].filter((entry): entry is MovePreview => {
+    if (entry.schemaId !== schemaId || entry.sessionId !== sessionId)
+      return false;
+
+    if (entry.kind === 'TABLE_POSITION') {
+      return affectedTableIds.includes(entry.tableId);
+    }
+
+    if (entry.kind === 'RELATIONSHIP_EXTRA') {
+      return affectedTableIds.some((id) =>
+        snapshots?.[id]?.relationships.some(
+          ({ relationship }) => relationship.id === entry.relationshipId,
+        ),
+      );
+    }
+
+    return false;
+  });
+}
+
 function invalidateInactiveSchema(queryClient: QueryClient, schemaId: string) {
   void queryClient.invalidateQueries({
     queryKey: erdKeys.schemaSnapshots(schemaId),
@@ -24,10 +64,6 @@ function invalidateInactiveSchema(queryClient: QueryClient, schemaId: string) {
 export const useErdMutationSync = (schemaId: string, projectId: string) => {
   const { updateAffectedTables, resyncSchemaSnapshots } = useErdCache(schemaId);
   const queryClient = useQueryClient();
-  const pendingTableIds = useRef<Set<string>>(new Set());
-  const pendingSchemaChange = useRef(false);
-  const timerRef = useRef<number | null>(null);
-
   const [pendingPreviews, setPendingPreviews] = useState<MovePreview[]>([]);
 
   useEffect(() => {
@@ -47,16 +83,19 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
   }, [schemaId, projectId, queryClient, resyncSchemaSnapshots]);
 
   useEffect(() => {
+    const pendingTableIds = new Set<string>();
+    let pendingSchemaChange = false;
+    let timer: number | undefined;
     let previews = new Set<MovePreview>();
     const flush = async () => {
       const batch = previews;
       previews = new Set();
-      const tableIds = [...pendingTableIds.current];
-      const hasSchemaChange = pendingSchemaChange.current;
+      const tableIds = [...pendingTableIds];
+      const hasSchemaChange = pendingSchemaChange;
 
-      pendingTableIds.current.clear();
-      pendingSchemaChange.current = false;
-      timerRef.current = null;
+      pendingTableIds.clear();
+      pendingSchemaChange = false;
+      timer = undefined;
 
       if (hasSchemaChange) {
         queryClient.invalidateQueries({
@@ -76,10 +115,8 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
     };
 
     const scheduleFlush = () => {
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-      }
-      timerRef.current = window.setTimeout(flush, DEBOUNCE_MS);
+      clearTimeout(timer);
+      timer = window.setTimeout(flush, DEBOUNCE_MS);
     };
 
     const unsubscribe = collaborationStore.onErdMutated((event, syncStatus) => {
@@ -93,35 +130,22 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
         const snapshots = queryClient.getQueryData<SchemaSnapshotsResponse>(
           erdKeys.schemaSnapshots(schemaId),
         )?.snapshots;
-        for (const entry of previewStore.previews.values()) {
-          if (
-            entry.schemaId !== schemaId ||
-            entry.sessionId !== event.sessionId
-          )
-            continue;
-          if (entry.kind === 'TABLE_POSITION') {
-            if (!event.affectedTableIds.includes(entry.tableId)) continue;
-          } else if (entry.kind === 'RELATIONSHIP_EXTRA') {
-            if (
-              !event.affectedTableIds.some((id) =>
-                snapshots?.[id]?.relationships.some(
-                  ({ relationship }) =>
-                    relationship.id === entry.relationshipId,
-                ),
-              )
-            )
-              continue;
-          } else continue;
+        const affectedPreviews = getAffectedMovePreviews(
+          event,
+          snapshots,
+          previewStore.previews.values(),
+        );
 
+        for (const entry of affectedPreviews) {
           previews.add(entry);
           setPendingPreviews((current) => [
-            ...current.filter((p) => p.previewId !== entry.previewId),
+            ...current.filter((preview) => !isSameMoveTarget(preview, entry)),
             entry,
           ]);
         }
-        event.affectedTableIds.forEach((id) => pendingTableIds.current.add(id));
+        event.affectedTableIds.forEach((id) => pendingTableIds.add(id));
       } else {
-        pendingSchemaChange.current = true;
+        pendingSchemaChange = true;
       }
 
       scheduleFlush();
@@ -129,9 +153,9 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
 
     return () => {
       unsubscribe();
-      if (timerRef.current !== null) {
-        clearTimeout(timerRef.current);
-        flush();
+      if (timer !== undefined) {
+        clearTimeout(timer);
+        void flush();
       }
     };
   }, [schemaId, projectId, updateAffectedTables, queryClient]);

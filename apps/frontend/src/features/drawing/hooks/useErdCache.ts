@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { getTableSnapshots } from '../api';
 import type { SchemaSnapshotsResponse } from '../api';
 import type { CommittedMutationResult } from '../api/mutation-request';
@@ -9,6 +9,22 @@ import { collaborationStore } from '@/store/collaboration.store';
 import { reportUnexpectedError } from '@/lib';
 
 type RefreshOptions = { mode?: 'default' | 'move' | 'recovery' };
+
+function patchSchemaSnapshots(
+  queryClient: QueryClient,
+  schemaId: string,
+  patch: (current: SchemaSnapshotsResponse) => SchemaSnapshotsResponse,
+) {
+  const queryKey = erdKeys.schemaSnapshots(schemaId);
+  const state = queryClient.getQueryState<SchemaSnapshotsResponse>(queryKey);
+
+  if (!state?.data) return;
+
+  queryClient.setQueryData(queryKey, patch(state.data));
+  if (state.isInvalidated) {
+    void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
+  }
+}
 
 export const useUpdateAffectedTables = () => {
   const queryClient = useQueryClient();
@@ -25,32 +41,23 @@ export const useUpdateAffectedTables = () => {
       const queryKey = erdKeys.schemaSnapshots(schemaId);
 
       async function refresh(tableIds: string[]) {
-        const beforeRefresh = existingOnly
-          ? queryClient.getQueryData<SchemaSnapshotsResponse>(queryKey)
-              ?.snapshots
-          : undefined;
+        const beforeRefresh =
+          queryClient.getQueryData<SchemaSnapshotsResponse>(
+            queryKey,
+          )?.snapshots;
         const conflicts: string[] = [];
         const snapshots = await getTableSnapshots(tableIds, {
           errorPolicy: isRecovery ? 'suppress-toast' : 'default',
         });
 
-        queryClient.setQueryData<SchemaSnapshotsResponse>(queryKey, (old) => {
+        patchSchemaSnapshots(queryClient, schemaId, (old) => {
           const knownRevision = collaborationStore.getSchemaRevision(schemaId);
-
-          if (!old) {
-            if (existingOnly) return;
-            return {
-              currentRevision: knownRevision ?? 0,
-              snapshots,
-            };
-          }
 
           const updated = { ...old.snapshots };
           for (const id of tableIds) {
-            // Moves and rollbacks only refresh existing, unchanged tables.
             if (existingOnly && !old.snapshots[id]) continue;
-            if (existingOnly && old.snapshots[id] !== beforeRefresh?.[id]) {
-              if (options?.mode === 'move') conflicts.push(id);
+            if (old.snapshots[id] !== beforeRefresh?.[id]) {
+              if (!isRecovery) conflicts.push(id);
               continue;
             }
             if (snapshots[id]) updated[id] = snapshots[id];
@@ -96,18 +103,14 @@ export const useErdCache = (schemaId: string) => {
 
   const removeAndUpdate = useCallback(
     async (removedTableId: string, affectedTableIds: string[]) => {
-      queryClient.setQueryData<SchemaSnapshotsResponse>(
-        erdKeys.schemaSnapshots(schemaId),
-        (old) => {
-          if (!old) return old;
-          const { [removedTableId]: _, ...rest } = old.snapshots;
+      patchSchemaSnapshots(queryClient, schemaId, (old) => {
+        const { [removedTableId]: _, ...rest } = old.snapshots;
 
-          return {
-            ...old,
-            snapshots: rest,
-          };
-        },
-      );
+        return {
+          ...old,
+          snapshots: rest,
+        };
+      });
       await updateAffectedTables(affectedTableIds);
     },
     [schemaId, queryClient, updateAffectedTables],

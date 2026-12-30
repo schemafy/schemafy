@@ -41,6 +41,28 @@ async function holdSnapshot(page: Page) {
   return { request };
 }
 
+async function delayRemoteSnapshot(editor: Page, viewer: Page, name: string) {
+  const { request } = await holdSnapshot(viewer);
+  await drag(table(editor, name), 60);
+  const route = await request;
+  const response = await route.fetch();
+  expect(response.ok()).toBeTruthy();
+  return async () => {
+    const delivered = viewer.waitForResponse(
+      (r) => r.request() === route.request(),
+    );
+    await route.fulfill({ response });
+    await (await delivered).finished();
+    // Allow React Flow to apply the received snapshot before checking the result.
+    await viewer.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+        ),
+    );
+  };
+}
+
 async function holdFirstSave(page: Page) {
   let capture: (route: Route) => void;
   const first = new Promise<Route>((resolve) => {
@@ -364,11 +386,37 @@ test.describe('터치', () => {
   });
 });
 
+test('늦게 도착한 협업 조회 응답이 더 최근의 이동을 덮어쓰지 않는다', async ({
+  page,
+  browser,
+  diagram,
+}) => {
+  const bob = await browser.newPage();
+  try {
+    await diagram.invite(bob);
+    await openCanvas(page, diagram.projectId);
+    await openCanvas(bob, diagram.projectId);
+    const deliver = await delayRemoteSnapshot(page, bob, 'User');
+    const user = table(page, 'User');
+    const first = await left(user);
+    const latest = bob.waitForResponse('**/tables/snapshots?*');
+    await drag(user, 70);
+    await (await latest).finished();
+    const final = await left(user);
+    expect(final).toBeGreaterThan(first);
+    await expect.poll(() => left(table(bob, 'User'))).toEqual(final);
+    await deliver();
+    expect(await left(table(bob, 'User'))).toEqual(final);
+  } finally {
+    await bob.close();
+  }
+});
+
 for (const reconnect of [false, true]) {
   test(
     reconnect
       ? '재연결 시 현재 스키마만 조회하고 놓친 이동은 해당 스키마로 복귀할 때 조회한다'
-      : '다른 스키마를 보는 동안 발생한 이동은 복귀할 때 한 번만 조회한다',
+      : '부분 조회 응답이 늦어도 다른 스키마를 보는 동안 발생한 이동은 복귀할 때 한 번만 조회한다',
     async ({ page, browser, diagram }) => {
       const bob = await browser.newPage();
       try {
@@ -387,6 +435,9 @@ for (const reconnect of [false, true]) {
         await openCanvas(bob, diagram.projectId);
         const remoteUser = table(bob, 'User');
         const initial = await left(remoteUser);
+        const deliver = reconnect
+          ? null
+          : await delayRemoteSnapshot(page, bob, 'Orders');
         const selector = bob.getByLabel('Expand schemas');
         await selector.click();
         await bob.getByRole('button', { name: 'New Schema' }).click();
@@ -414,6 +465,7 @@ for (const reconnect of [false, true]) {
         const dropped = await left(user);
         expect(dropped).toBeGreaterThan(initial);
         if (resynced) expect([200, 304]).toContain((await resynced).status());
+        await deliver?.();
         expect(snapshots).toBe(reconnect ? 1 : 0);
 
         await selector.click();
