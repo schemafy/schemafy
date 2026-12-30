@@ -1,18 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { collaborationStore } from '@/store/collaboration.store';
 import { previewStore } from '@/store/preview.store';
 import type {
   TablePositionPreviewEntry,
   RelationshipExtraPreviewEntry,
 } from '@/store/preview.types';
-import type { SchemaSnapshotsResponse } from '../api';
+import type { SchemaResponse, SchemaSnapshotsResponse } from '../api';
 import { useErdCache } from './useErdCache';
 import { erdKeys } from './query-keys';
 
 type MovePreview = TablePositionPreviewEntry | RelationshipExtraPreviewEntry;
 
 const DEBOUNCE_MS = 300;
+
+function invalidateInactiveSchema(queryClient: QueryClient, schemaId: string) {
+  void queryClient.invalidateQueries({
+    queryKey: erdKeys.schemaSnapshots(schemaId),
+    refetchType: 'none',
+  });
+}
 
 export const useErdMutationSync = (schemaId: string, projectId: string) => {
   const { updateAffectedTables, resyncSchemaSnapshots } = useErdCache(schemaId);
@@ -26,11 +33,18 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
   useEffect(() => {
     if (!schemaId) return;
 
-    return collaborationStore.registerSchemaResync(
-      schemaId,
-      resyncSchemaSnapshots,
-    );
-  }, [schemaId, resyncSchemaSnapshots]);
+    return collaborationStore.registerSchemaResync(schemaId, {
+      resync: resyncSchemaSnapshots,
+      onReconnect: () => {
+        const schemas = queryClient.getQueryData<SchemaResponse[]>(
+          erdKeys.schemas(projectId),
+        );
+        for (const { id } of schemas ?? []) {
+          if (id !== schemaId) invalidateInactiveSchema(queryClient, id);
+        }
+      },
+    });
+  }, [schemaId, projectId, queryClient, resyncSchemaSnapshots]);
 
   useEffect(() => {
     let previews = new Set<MovePreview>();
@@ -71,10 +85,7 @@ export const useErdMutationSync = (schemaId: string, projectId: string) => {
     const unsubscribe = collaborationStore.onErdMutated((event, syncStatus) => {
       if (syncStatus === 'stale') return;
       if (event.schemaId !== schemaId) {
-        void queryClient.invalidateQueries({
-          queryKey: erdKeys.schemaSnapshots(event.schemaId),
-          refetchType: 'none',
-        });
+        invalidateInactiveSchema(queryClient, event.schemaId);
         return;
       }
 

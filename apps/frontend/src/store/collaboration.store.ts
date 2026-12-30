@@ -62,7 +62,10 @@ export const resolveRevisionContinuity = (
   return 'applied';
 };
 
-export type SchemaResyncHandler = () => Promise<number | null>;
+export type SchemaResyncHandler = {
+  resync: () => Promise<number | null>;
+  onReconnect: () => void;
+};
 
 export type ConnectionStatus =
   | 'disconnected'
@@ -258,9 +261,10 @@ export class CollaborationStore {
           }
 
           if (isReconnected) {
-            this.schemaResyncHandlers.forEach((_, schemaId) =>
-              this.startSchemaResync(schemaId, []),
-            );
+            this.schemaResyncHandlers.forEach((handler, schemaId) => {
+              handler.onReconnect();
+              this.startSchemaResync(schemaId, []);
+            });
           }
           return;
         }
@@ -707,7 +711,7 @@ export class CollaborationStore {
 
     for (let attempt = 1; attempt <= MAX_SCHEMA_RESYNC_ATTEMPTS; attempt++) {
       try {
-        snapshotRevision = await handler();
+        snapshotRevision = await handler.resync();
       } catch (error) {
         reportUnexpectedError(error, {
           context: '[WebSocket] Failed to resync schema snapshots.',
