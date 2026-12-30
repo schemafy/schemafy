@@ -1,17 +1,15 @@
 package com.schemafy.api.project.controller;
 
-import java.net.InetSocketAddress;
-
-import org.springframework.http.server.reactive.ServerHttpRequest;
-import org.springframework.lang.Nullable;
-import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.schemafy.api.common.constant.ApiPath;
+import com.schemafy.api.erd.controller.dto.response.SchemaSnapshotsResponse;
+import com.schemafy.api.project.controller.dto.response.PublicShareErdResponse;
 import com.schemafy.api.project.controller.dto.response.ShareLinkAccessResponse;
+import com.schemafy.api.project.orchestrator.PublicShareErdOrchestrator;
 import com.schemafy.core.project.application.port.in.AccessShareLinkQuery;
 import com.schemafy.core.project.application.port.in.AccessShareLinkUseCase;
 
@@ -24,33 +22,28 @@ import reactor.core.publisher.Mono;
 public class PublicShareLinkController {
 
   private final AccessShareLinkUseCase accessShareLinkUseCase;
+  private final PublicShareErdOrchestrator publicShareErdOrchestrator;
 
   @GetMapping("/share/{code}")
   public Mono<ShareLinkAccessResponse> accessByLink(
-      @PathVariable String code, ServerHttpRequest request,
-      @Nullable Authentication authentication) {
-    String userId = (authentication != null) ? authentication.getName()
-        : null;
-    String ipAddress = extractIpAddress(request);
-    String userAgent = request.getHeaders().getFirst("User-Agent");
-
+      @PathVariable String code) {
     return accessShareLinkUseCase.accessShareLink(
-        new AccessShareLinkQuery(code, userId, ipAddress, userAgent))
+        new AccessShareLinkQuery(code))
         .map(ShareLinkAccessResponse::of);
   }
 
-  private String extractIpAddress(ServerHttpRequest request) {
-    String xForwardedFor = request.getHeaders().getFirst("X-Forwarded-For");
-    if (xForwardedFor != null && !xForwardedFor.isBlank()) {
-      return xForwardedFor.split(",")[0].trim();
-    }
+  @GetMapping("/share/{code}/erd")
+  public Mono<PublicShareErdResponse> getSharedErd(
+      @PathVariable String code) {
+    return publicShareErdOrchestrator.getInitialErd(
+        new AccessShareLinkQuery(code));
+  }
 
-    InetSocketAddress remoteAddress = request.getRemoteAddress();
-    if (remoteAddress != null && remoteAddress.getAddress() != null) {
-      return remoteAddress.getAddress().getHostAddress();
-    }
-
-    return "unknown";
+  @GetMapping("/share/{code}/schemas/{schemaId}/snapshots")
+  public Mono<SchemaSnapshotsResponse> getSharedSchemaSnapshots(
+      @PathVariable String code, @PathVariable String schemaId) {
+    return publicShareErdOrchestrator.getSchemaSnapshots(
+        new AccessShareLinkQuery(code), schemaId);
   }
 
 }

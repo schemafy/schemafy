@@ -12,6 +12,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.schemafy.api.common.constant.ApiPath;
 import com.schemafy.api.project.docs.PublicShareLinkApiSnippets;
 import com.schemafy.api.testsupport.project.ProjectHttpTestSupport;
@@ -24,6 +25,7 @@ import com.schemafy.core.project.domain.exception.ShareLinkErrorCode;
 import com.schemafy.core.user.domain.User;
 
 import static com.epages.restdocs.apispec.WebTestClientRestDocumentationWrapper.document;
+import static org.assertj.core.api.Assertions.assertThat;
 
 @ActiveProfiles("test")
 @SpringBootTest
@@ -40,6 +42,7 @@ class PublicShareLinkControllerTest extends ProjectHttpTestSupport {
   private WebTestClient webTestClient;
 
   private Project testProject;
+  private String testUserId;
   private String accessToken;
 
   @BeforeEach
@@ -50,6 +53,7 @@ class PublicShareLinkControllerTest extends ProjectHttpTestSupport {
     addWorkspaceMember(workspace.getId(), testUser.id(), WorkspaceRole.ADMIN);
     testProject = saveProject(workspace.getId(), "Test Project", "Description");
     addProjectMember(testProject.getId(), testUser.id(), ProjectRole.ADMIN);
+    testUserId = testUser.id();
     accessToken = generateAccessToken(testUser.id());
   }
 
@@ -96,6 +100,24 @@ class PublicShareLinkControllerTest extends ProjectHttpTestSupport {
             PublicShareLinkApiSnippets.accessByLinkResponseHeaders(),
             PublicShareLinkApiSnippets.accessByLinkErrorResponse()))
         .jsonPath("$.reason").isEqualTo(ShareLinkErrorCode.INVALID_LINK.code());
+  }
+
+  @Test
+  @DisplayName("설명이 없는 프로젝트는 description을 null로 반환한다")
+  void accessByLinkReturnsNullDescription() {
+    testProject = saveProject(testProject.getWorkspaceId(), "No Description", null);
+    addProjectMember(testProject.getId(), testUserId, ProjectRole.ADMIN);
+    updateActivation(true);
+    String code = shareLinkRepository.findByProjectIdAndNotDeleted(testProject.getId())
+        .block().getCode();
+
+    webTestClient.get().uri(PUBLIC_API_PATH + "/{code}", code).exchange()
+        .expectStatus().isOk()
+        .expectBody(JsonNode.class)
+        .value(body -> {
+          assertThat(body.has("description")).isTrue();
+          assertThat(body.get("description").isNull()).isTrue();
+        });
   }
 
   private void updateActivation(boolean isActive) {

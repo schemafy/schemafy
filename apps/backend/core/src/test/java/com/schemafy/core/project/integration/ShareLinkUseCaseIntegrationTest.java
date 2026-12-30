@@ -173,19 +173,19 @@ class ShareLinkUseCaseIntegrationTest extends ProjectDomainIntegrationSupport {
             fixture.admin().id())).block();
 
     StepVerifier.create(accessShareLinkUseCase.accessShareLink(
-        new AccessShareLinkQuery(link.getId(), null, null, null)))
+        new AccessShareLinkQuery(link.getId())))
         .expectErrorMatches(DomainException.hasErrorCode(ShareLinkErrorCode.NOT_FOUND))
         .verify();
 
     Project accessed = accessShareLinkUseCase.accessShareLink(
-        new AccessShareLinkQuery(link.getCode(), null, null, null)).block();
+        new AccessShareLinkQuery(link.getCode())).block();
     assertThat(accessed.getId()).isEqualTo(fixture.project().getId());
 
     updateProjectShareLinkUseCase.updateProjectShareLink(
         new UpdateProjectShareLinkCommand(fixture.project().getId(), false,
             fixture.admin().id())).block();
     StepVerifier.create(accessShareLinkUseCase.accessShareLink(
-        new AccessShareLinkQuery(link.getCode(), null, null, null)))
+        new AccessShareLinkQuery(link.getCode())))
         .expectErrorMatches(DomainException.hasErrorCode(ShareLinkErrorCode.INVALID_LINK))
         .verify();
   }

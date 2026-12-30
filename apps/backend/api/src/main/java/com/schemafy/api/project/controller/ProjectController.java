@@ -5,7 +5,6 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.PositiveOrZero;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
@@ -65,9 +64,6 @@ public class ProjectController {
   private final GetProjectShareLinkUseCase getProjectShareLinkUseCase;
   private final UpdateProjectShareLinkUseCase updateProjectShareLinkUseCase;
   private final ProjectMemberOrchestrator projectMemberOrchestrator;
-
-  @Value("${app.base-url:http://localhost:8080}")
-  private String baseUrl;
 
   @PostMapping("/workspaces/{workspaceId}/projects")
   @ResponseStatus(HttpStatus.CREATED)
@@ -205,19 +201,17 @@ public class ProjectController {
 
   @GetMapping("/projects/{projectId}/share-link")
   public Mono<ProjectShareLinkResponse> getProjectShareLink(
-      @PathVariable String version,
       @PathVariable String projectId,
       Authentication authentication) {
     String userId = authentication.getName();
     return getProjectShareLinkUseCase.getProjectShareLink(
         new GetProjectShareLinkQuery(projectId, userId))
-        .map(link -> ProjectShareLinkResponse.of(link, baseUrl, version))
+        .map(ProjectShareLinkResponse::of)
         .defaultIfEmpty(ProjectShareLinkResponse.inactive());
   }
 
   @PatchMapping("/projects/{projectId}/share-link")
   public Mono<ProjectShareLinkResponse> updateProjectShareLink(
-      @PathVariable String version,
       @PathVariable String projectId,
       @Valid @RequestBody UpdateProjectShareLinkRequest request,
       Authentication authentication) {
@@ -227,7 +221,7 @@ public class ProjectController {
             projectId,
             request.isActive(),
             userId))
-        .map(link -> ProjectShareLinkResponse.of(link, baseUrl, version))
+        .map(ProjectShareLinkResponse::of)
         .defaultIfEmpty(ProjectShareLinkResponse.inactive());
   }
 

@@ -433,8 +433,6 @@ public class ProjectApiSnippets extends RestDocsSnippets {
     return createResponseFieldsSnippet(successResponseFields(
         fieldWithPath("code").type(JsonFieldType.STRING)
             .description("공개 공유 링크 식별자").optional(),
-        fieldWithPath("url").type(JsonFieldType.STRING)
-            .description("공개 접근 URL").optional(),
         fieldWithPath("isActive").type(JsonFieldType.BOOLEAN)
             .description("공유 링크 활성 상태")));
   }
