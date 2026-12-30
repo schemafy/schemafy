@@ -1,7 +1,8 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { observer } from 'mobx-react-lite';
 import { authStore } from '@/store/auth.store';
+import { takeOAuthShareCode } from '@/features/auth/lib/oauth';
 import { LoadingState } from '@/components';
 
 export const OAuthCallbackPage = observer(() => {
@@ -10,21 +11,27 @@ export const OAuthCallbackPage = observer(() => {
 
   const { isInitialized, isAuthLoading, user } = authStore;
 
+  const handled = useRef(false);
   useEffect(() => {
-    if (oAuthError) {
+    if (handled.current || !isInitialized || isAuthLoading) return;
+    handled.current = true;
+    const shareCode = takeOAuthShareCode();
+    if (oAuthError || !user) {
       navigate({
         to: '/signin',
         replace: true,
-        search: { oauthError: oAuthError },
+        search: { oauthError: oAuthError, shareCode },
       });
       return;
     }
-    if (!isInitialized || isAuthLoading) return;
-
-    if (user) {
-      navigate({ to: '/', replace: true });
+    if (shareCode) {
+      navigate({
+        to: '/share/$code',
+        params: { code: shareCode },
+        replace: true,
+      });
     } else {
-      navigate({ to: '/signin', replace: true, search: { oauthError: null } });
+      navigate({ to: '/', replace: true });
     }
   }, [isInitialized, isAuthLoading, user, navigate, oAuthError]);
 

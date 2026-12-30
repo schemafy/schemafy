@@ -64,6 +64,7 @@ export const CustomSmoothStepEdge = memo(
     });
 
     const renderHandle = (position: Point, handleIndex: number) => {
+      if (!data?.onControlPointDragEnd) return null;
       const isActive = draggingHandle === handleIndex;
       const isVisible = selected || isActive;
 

@@ -10,6 +10,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Request, Response } from 'express';
 import axios, { AxiosError } from 'axios';
+import { maskShareCode } from '../mask-share-code.js';
 import {
   ApiError,
   ErrorCode,
@@ -45,7 +46,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const request = ctx.getRequest<Request>();
     const response = ctx.getResponse<Response>();
     if (response.destroyed && axios.isCancel(exception)) return;
-    const context = `[${request.method}] ${request.url}`;
+    const context = `[${request.method}] ${maskShareCode(request.url)}`;
 
     const { status, errorResponse } = this.handleException(exception, context);
     response.status(status).json(errorResponse);
@@ -73,7 +74,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const rawData = error.response!.data;
 
     this.logger.warn(
-      `${context} - Backend error: ${status} - ${JSON.stringify(rawData)}`,
+      `${context} - Backend error: ${status} - ${maskShareCode(JSON.stringify(rawData) ?? '')}`,
     );
 
     if (this.isProblemDetailsResponse(rawData)) {
@@ -97,7 +98,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
 
   private handleNetworkError(error: AxiosError, context: string) {
     if (error.code === 'ECONNREFUSED' || error.code === 'ENOTFOUND') {
-      this.logger.error(`${context} - Backend unreachable: ${error.message}`);
+      this.logger.error(
+        `${context} - Backend unreachable: ${maskShareCode(error.message)}`,
+      );
       return this.buildErrorResult(
         HttpStatus.SERVICE_UNAVAILABLE,
         ErrorCode.BACKEND_UNREACHABLE,
@@ -106,7 +109,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
     }
 
     if (error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT') {
-      this.logger.error(`${context} - Backend timeout: ${error.message}`);
+      this.logger.error(
+        `${context} - Backend timeout: ${maskShareCode(error.message)}`,
+      );
       return this.buildErrorResult(
         HttpStatus.GATEWAY_TIMEOUT,
         ErrorCode.BACKEND_TIMEOUT,
@@ -114,7 +119,9 @@ export class HttpExceptionFilter implements ExceptionFilter {
       );
     }
 
-    this.logger.error(`${context} - Axios error: ${error.message}`);
+    this.logger.error(
+      `${context} - Axios error: ${maskShareCode(error.message)}`,
+    );
     return this.buildErrorResult(
       HttpStatus.INTERNAL_SERVER_ERROR,
       ErrorCode.INTERNAL_SERVER_ERROR,
@@ -126,7 +133,7 @@ export class HttpExceptionFilter implements ExceptionFilter {
     const status = exception.getStatus();
 
     this.logger.warn(
-      `${context} - HttpException: ${status} - ${exception.message}`,
+      `${context} - HttpException: ${status} - ${maskShareCode(exception.message)}`,
     );
 
     return {
@@ -143,8 +150,10 @@ export class HttpExceptionFilter implements ExceptionFilter {
       exception instanceof Error ? exception.message : 'Unknown error';
 
     this.logger.error(
-      `${context} - Unknown error: ${errorMessage}`,
-      exception instanceof Error ? exception.stack : undefined,
+      `${context} - Unknown error: ${maskShareCode(errorMessage)}`,
+      exception instanceof Error && exception.stack
+        ? maskShareCode(exception.stack)
+        : undefined,
     );
 
     return this.buildErrorResult(

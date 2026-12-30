@@ -9,6 +9,8 @@ export const projectKeys = {
     [...projectKeys.mySharedLists(), { page, size }] as const,
   detail: (projectId: string) =>
     [...projectKeys.all, 'detail', projectId] as const,
+  shareLink: (projectId: string) =>
+    [...projectKeys.all, 'shareLink', projectId] as const,
   membersAll: (projectId: string) =>
     [...projectKeys.all, 'members', projectId] as const,
   members: (projectId: string, page: number, size: number) =>

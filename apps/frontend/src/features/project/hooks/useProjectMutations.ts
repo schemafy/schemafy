@@ -1,8 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
   UpdateProjectMemberRoleRequest,
+  UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
 } from '../api';
 import {
@@ -15,6 +17,7 @@ import {
   removeMember,
   updateMemberRole,
   updateProject,
+  updateProjectShareLink,
 } from '../api';
 import { projectKeys } from './query-keys';
 
@@ -50,6 +53,27 @@ export const useUpdateProjectMutation = (workspaceId: string) => {
       queryClient.invalidateQueries({
         queryKey: projectKeys.lists(workspaceId),
       });
+    },
+  });
+};
+
+export const useUpdateProjectShareLinkMutation = (projectId: string) => {
+  const queryClient = useQueryClient();
+  const queryKey = projectKeys.shareLink(projectId);
+
+  return useMutation({
+    mutationFn: (data: UpdateProjectShareLinkRequest) =>
+      updateProjectShareLink(projectId, data),
+    onError: (_, { isActive }) => {
+      toast.error(
+        isActive
+          ? 'Could not turn on link sharing. Please try again.'
+          : 'Could not turn off link sharing. Please try again.',
+      );
+    },
+    onSuccess: async (shareLink) => {
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, shareLink);
     },
   });
 };

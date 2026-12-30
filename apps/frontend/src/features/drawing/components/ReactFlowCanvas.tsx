@@ -1,9 +1,6 @@
 import { memo, useState, useEffect, useCallback, useMemo } from 'react';
 import {
   ReactFlow,
-  MiniMap,
-  Background,
-  BackgroundVariant,
   ConnectionMode,
   applyNodeChanges,
   type Node,
@@ -18,7 +15,7 @@ import type { MemoData } from '@/features/memo/hooks/memo.helper';
 import { TableNode } from './TableNode/index';
 import { Memo } from '@/features/memo/components';
 import { RelationshipMarker } from './RelationshipMarker';
-import { CustomControls } from './CustomControls';
+import { CanvasNavigation } from './CanvasNavigation';
 import { CustomSmoothStepEdge } from './CustomSmoothStepEdge';
 import { CustomConnectionLine } from './CustomConnectionLine';
 import { TablePreview } from './TablePreview';
@@ -31,27 +28,6 @@ const NODE_TYPES = {
 
 const EDGE_TYPES = {
   customSmoothStep: CustomSmoothStepEdge,
-};
-
-const MINIMAP_NODE_COLOR = () => 'var(--color-schemafy-soft-blue)';
-
-// React Flow uses style width/height for SVG viewBox math, so these must be numeric CSS pixels.
-const MINIMAP_WIDTH = 176;
-const MINIMAP_HEIGHT = 112;
-
-const MINIMAP_STYLE = {
-  backgroundColor: 'hsl(var(--schemafy-panel))',
-  border: '1px solid hsl(var(--schemafy-glass-border))',
-  boxShadow: 'none',
-  borderRadius: '14px',
-  overflow: 'hidden' as const,
-  position: 'absolute' as const,
-  bottom: '1.5rem',
-  right: '1.5rem',
-  margin: '0',
-  backdropFilter: 'none',
-  width: MINIMAP_WIDTH,
-  height: MINIMAP_HEIGHT,
 };
 
 const PRO_OPTIONS = { hideAttribution: true };
@@ -221,20 +197,7 @@ const ReactFlowCanvasComponent = ({
         maxZoom={4}
         className="schemafy-scrollbar"
       >
-        <MiniMap
-          nodeColor={MINIMAP_NODE_COLOR}
-          maskColor="hsl(var(--schemafy-bg) / 0.16)"
-          style={MINIMAP_STYLE}
-          zoomable
-          pannable
-        />
-        <CustomControls />
-        <Background
-          variant={BackgroundVariant.Dots}
-          color="var(--color-schemafy-canvas-dot)"
-          gap={20}
-          size={1}
-        />
+        <CanvasNavigation />
         {canEditProject && activeTool === 'table' && <TablePreview />}
         {canEditProject && activeTool === 'memo' && <MemoPreview />}
       </ReactFlow>

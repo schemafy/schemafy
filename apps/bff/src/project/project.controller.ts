@@ -3,6 +3,7 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   Param,
   Patch,
   Post,
@@ -15,6 +16,7 @@ import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
   UpdateProjectMemberRoleRequest,
+  UpdateProjectShareLinkRequest,
   UpdateProjectRequest,
 } from './project.types';
 
@@ -55,12 +57,54 @@ export class ProjectController {
     return this.projectService.getMySharedProjects(+page, +size, authHeader);
   }
 
+  @Get('share/:code')
+  @Header('Cache-Control', 'no-store')
+  async getShareLinkAccess(@Param('code') code: string) {
+    return this.projectService.getShareLinkAccess(code);
+  }
+
+  @Get('share/:code/erd')
+  @Header('Cache-Control', 'no-store')
+  async getPublicShareErd(@Param('code') code: string) {
+    return this.projectService.getPublicShareErd(code);
+  }
+
+  @Get('share/:code/schemas/:schemaId/snapshots')
+  @Header('Cache-Control', 'no-store')
+  async getPublicSchemaSnapshots(
+    @Param('code') code: string,
+    @Param('schemaId') schemaId: string,
+  ) {
+    return this.projectService.getPublicSchemaSnapshots(code, schemaId);
+  }
+
   @Get('projects/:projectId')
   async getProject(
     @Param('projectId') projectId: string,
     @AuthHeader() authHeader: string,
   ) {
     return this.projectService.getProject(projectId, authHeader);
+  }
+
+  @Get('projects/:projectId/share-link')
+  async getProjectShareLink(
+    @Param('projectId') projectId: string,
+    @AuthHeader() authHeader: string,
+  ) {
+    return this.projectService.getProjectShareLink(projectId, authHeader);
+  }
+
+  @Patch('projects/:projectId/share-link')
+  async updateProjectShareLink(
+    @Param('projectId') projectId: string,
+    @Body() data: UpdateProjectShareLinkRequest,
+    @AuthHeader() authHeader: string,
+  ) {
+    return this.projectService.updateProjectShareLink(
+      projectId,
+      data,
+      authHeader,
+    );
   }
 
   @Put('projects/:projectId')

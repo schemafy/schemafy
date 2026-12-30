@@ -3,9 +3,13 @@ import { HANDLE_STYLE } from '../../types';
 
 interface ConnectionHandlesProps {
   nodeId: string;
+  isConnectable: boolean;
 }
 
-export const ConnectionHandles = ({ nodeId }: ConnectionHandlesProps) => {
+export const ConnectionHandles = ({
+  nodeId,
+  isConnectable,
+}: ConnectionHandlesProps) => {
   const getHandleStyle = (position: Position) => ({
     ...HANDLE_STYLE,
     ...(position === Position.Top ? { top: 5 } : {}),
@@ -38,6 +42,7 @@ export const ConnectionHandles = ({ nodeId }: ConnectionHandlesProps) => {
       {handles.map(({ position, id }) => (
         <Handle
           key={id}
+          isConnectable={isConnectable}
           type={'source'}
           position={position}
           id={id}

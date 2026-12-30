@@ -47,7 +47,7 @@ export const ViewModeConstraint = ({
   constraint,
   tableColumns,
 }: ViewModeConstraintProps) => {
-  const columnsStr = constraint.columns
+  const columnsStr = [...constraint.columns]
     .sort((a, b) => a.seqNo - b.seqNo)
     .map((col) => getColumnName(tableColumns, col.columnId))
     .join(', ');

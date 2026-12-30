@@ -10,7 +10,8 @@ import {
 import { Observable } from 'rxjs';
 import { tap } from 'rxjs/operators';
 import { Request, Response } from 'express';
-import { isCancel } from 'axios';
+import { isAxiosError, isCancel } from 'axios';
+import { maskShareCode } from '../mask-share-code.js';
 
 @Injectable()
 export class LoggingInterceptor implements NestInterceptor {
@@ -94,6 +95,9 @@ export class LoggingInterceptor implements NestInterceptor {
   }
 
   private getErrorStatus(error: Error): number {
+    if (isAxiosError(error) && error.response) {
+      return error.response.status;
+    }
     if (error instanceof HttpException) {
       return error.getStatus();
     }
@@ -109,6 +113,6 @@ export class LoggingInterceptor implements NestInterceptor {
     resSize?: string,
   ): string {
     const sizeInfo = resSize ? `${reqSize}/${resSize}` : reqSize;
-    return `[${method}] ${url} - ${status} - ${duration}ms - ${sizeInfo}`;
+    return `[${method}] ${maskShareCode(url)} - ${status} - ${duration}ms - ${sizeInfo}`;
   }
 }

@@ -47,7 +47,10 @@ const App = observer(() => {
     return dispose;
   }, []);
 
-  if (!authStore.isInitialized) {
+  if (
+    !authStore.isInitialized &&
+    !window.location.pathname.startsWith('/share/')
+  ) {
     return (
       <QueryClientProvider client={queryClient}>
         <ThemeProvider defaultTheme="system" storageKey="schemafy-theme">
