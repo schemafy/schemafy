@@ -44,3 +44,24 @@ test('share codes are masked in access logs and backend error details', () => {
   }
   assert.equal(request.url, url);
 });
+
+test('access logs preserve backend HTTP error statuses', () => {
+  const request = {
+    method: 'GET',
+    originalUrl: '/api/v1.0/share/test',
+    headers: {},
+  };
+  const host = new ExecutionContextHost([request, {}]);
+  const interceptor = new LoggingInterceptor();
+  const logs = [];
+  interceptor.logger = { warn: (message) => logs.push(message) };
+
+  for (const status of [400, 403, 404, 502]) {
+    const error = { isAxiosError: true, response: { status } };
+    interceptor
+      .intercept(host, { handle: () => throwError(() => error) })
+      .subscribe({ error: (caught) => assert.equal(caught, error) });
+
+    assert.ok(logs.shift().includes(` - ${status} - `));
+  }
+});
