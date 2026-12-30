@@ -15,6 +15,7 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { ErrorBoundary, LoadingState } from '@/components';
+import { CanvasMoveQueue } from '../utils/canvasMoveQueue';
 import { SelectedSchemaContext } from './useSelectedSchema';
 import { useSchemas } from '../hooks/useSchemas';
 import { useCreateSchema } from '../hooks/useSchemaMutations';
@@ -66,6 +67,7 @@ export const SelectedSchemaProvider = ({
   projectId,
   dbVendorId,
 }: SelectedSchemaProviderProps) => {
+  const [moveQueue] = useState(() => new CanvasMoveQueue());
   const storageKey = getStorageKey(projectId);
   const queryClient = useQueryClient();
 
@@ -185,13 +187,21 @@ export const SelectedSchemaProvider = ({
       activeSchemaId && dbVendorId !== undefined
         ? {
             projectId,
+            moveQueue,
             dbVendorId,
             selectedSchemaId: activeSchemaId,
             selectedSchemaName: activeSchema?.name ?? '',
             setSelectedSchemaId,
           }
         : undefined,
-    [projectId, dbVendorId, activeSchemaId, activeSchema, setSelectedSchemaId],
+    [
+      projectId,
+      moveQueue,
+      dbVendorId,
+      activeSchemaId,
+      activeSchema,
+      setSelectedSchemaId,
+    ],
   );
 
   return (

@@ -6,21 +6,25 @@ import { useUndo, useRedo } from './useOperationMutations';
 import { operationHistoryStore } from '@/store/operation-history.store';
 import { isKnownUndoRedoError } from '../constants/operationError';
 
-export const useUndoRedo = () => {
+export const useUndoRedo = (hasActiveMoves: () => boolean) => {
   const { selectedSchemaId } = useSelectedSchema();
   const { mutate: undo } = useUndo(selectedSchemaId);
   const { mutate: redo } = useRedo(selectedSchemaId);
 
   const isMutating = useIsMutating() > 0;
+  const isBlocked = useCallback(
+    () => isMutating || hasActiveMoves(),
+    [isMutating, hasActiveMoves],
+  );
   const canUndo =
     operationHistoryStore.getUndoableOpIds(selectedSchemaId).length > 0 &&
-    !isMutating;
+    !isBlocked();
   const canRedo =
     operationHistoryStore.getRedoOpIds(selectedSchemaId).length > 0 &&
-    !isMutating;
+    !isBlocked();
 
   const handleUndo = useCallback(() => {
-    if (isMutating) return;
+    if (isBlocked()) return;
 
     const latest =
       operationHistoryStore.getLatestUndoableOperation(selectedSchemaId);
@@ -39,10 +43,10 @@ export const useUndoRedo = () => {
         }
       },
     });
-  }, [selectedSchemaId, undo, isMutating]);
+  }, [selectedSchemaId, undo, isBlocked]);
 
   const handleRedo = useCallback(() => {
-    if (isMutating) return;
+    if (isBlocked()) return;
 
     const opId = operationHistoryStore.popRedoOpId(selectedSchemaId);
     if (!opId) return;
@@ -60,7 +64,7 @@ export const useUndoRedo = () => {
         }
       },
     });
-  }, [selectedSchemaId, redo, isMutating]);
+  }, [selectedSchemaId, redo, isBlocked]);
 
   return { handleUndo, handleRedo, canUndo, canRedo };
 };

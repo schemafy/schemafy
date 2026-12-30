@@ -1,5 +1,9 @@
 import { memo, useCallback, useState } from 'react';
+import { LockKeyhole } from 'lucide-react';
+import { observer } from 'mobx-react-lite';
 import { toast } from 'sonner';
+import { getRandomColor } from '@/features/collaboration/utils';
+import { collaborationStore } from '@/store/collaboration.store';
 import type { TableProps, IndexCapabilities } from '../../types';
 import { ColumnRow } from '../Column';
 import { TableHeader } from '../TableHeader';
@@ -17,6 +21,37 @@ import {
 import { useVendor } from '@/features/vendor';
 import { useSelectedSchema } from '../../contexts';
 import { ConnectionHandles } from './ConnectionHandles';
+
+const TablePositionLock = observer(({ tableId }: { tableId: string }) => {
+  const owner = collaborationStore.getRemoteLockOwner(
+    'TABLE_POSITION',
+    tableId,
+  );
+  if (!owner) return null;
+
+  const editor = collaborationStore.participants.get(owner);
+  const color = editor
+    ? getRandomColor(editor.userId)
+    : 'var(--color-schemafy-soft-blue)';
+  const name = editor?.userName || 'Another editor';
+
+  return (
+    <div
+      className="pointer-events-none absolute inset-0 rounded-xl outline-2"
+      style={{ outlineColor: color }}
+    >
+      <span
+        className="absolute bottom-full left-0 mb-1.5 flex max-w-full items-center gap-1.5 rounded-md border bg-schemafy-panel-strong px-2 py-1 text-xs font-medium text-schemafy-text"
+        style={{ borderColor: color }}
+        role="img"
+        aria-label={`Table position locked by ${name}`}
+      >
+        <LockKeyhole size={13} className="shrink-0" aria-hidden />
+        <span className="truncate">{name}</span>
+      </span>
+    </div>
+  );
+});
 
 const TableNodeComponent = ({ data, id }: TableProps) => {
   const [isColumnEditMode, setIsColumnEditMode] = useState(false);
@@ -124,6 +159,7 @@ const TableNodeComponent = ({ data, id }: TableProps) => {
   return (
     <div className="group relative min-w-56 overflow-visible rounded-xl">
       <ConnectionHandles nodeId={id} />
+      <TablePositionLock tableId={id} />
       <div className="schemafy-node-card overflow-hidden rounded-xl">
         <TableHeader
           tableName={data.tableName}

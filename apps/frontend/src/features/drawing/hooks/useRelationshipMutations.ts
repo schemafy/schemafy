@@ -82,19 +82,19 @@ export const useChangeRelationshipCardinality = (schemaId: string) => {
   });
 };
 
-export const useChangeRelationshipExtra = (schemaId: string) => {
-  const { syncAffectedTables } = useErdCache(schemaId);
+export const useChangeRelationshipExtra = () => {
   return useMutation({
+    // Do not queue offline moves for replay after leaving the project.
+    networkMode: 'always',
     mutationFn: ({
+      schemaId,
       relationshipId,
       data,
     }: {
+      schemaId: string;
       relationshipId: string;
       data: ChangeRelationshipExtraRequest;
     }) => changeRelationshipExtra(relationshipId, data, schemaId),
-    onSuccess: (result) => {
-      syncAffectedTables(result);
-    },
   });
 };
 

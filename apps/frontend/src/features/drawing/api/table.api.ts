@@ -1,4 +1,4 @@
-import { apiClient } from '@/lib/api';
+import { apiClient, type RequestConfigWithMeta } from '@/lib/api';
 import { createErdMutationConfig } from './mutation-request';
 import type {
   MutationResponse,
@@ -47,10 +47,11 @@ export const getTableSnapshot = async (
 
 export const getTableSnapshots = async (
   tableIds: string[],
+  options?: Pick<RequestConfigWithMeta, 'errorPolicy'>,
 ): Promise<Record<string, TableSnapshotResponse>> => {
   const { data } = await apiClient.get<Record<string, TableSnapshotResponse>>(
     '/tables/snapshots',
-    { params: { tableIds } },
+    { ...options, params: { tableIds } },
   );
   return data;
 };

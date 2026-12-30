@@ -1,5 +1,5 @@
 import { useCallback } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { getTableSnapshots } from '../api';
 import type { SchemaSnapshotsResponse } from '../api';
 import type { CommittedMutationResult } from '../api/mutation-request';
@@ -8,70 +8,109 @@ import { erdKeys } from './query-keys';
 import { collaborationStore } from '@/store/collaboration.store';
 import { reportUnexpectedError } from '@/lib';
 
-export const useErdCache = (schemaId: string) => {
+type RefreshOptions = { mode?: 'default' | 'move' | 'recovery' };
+
+function patchSchemaSnapshots(
+  queryClient: QueryClient,
+  schemaId: string,
+  patch: (current: SchemaSnapshotsResponse) => SchemaSnapshotsResponse,
+) {
+  const queryKey = erdKeys.schemaSnapshots(schemaId);
+  const state = queryClient.getQueryState<SchemaSnapshotsResponse>(queryKey);
+
+  if (!state?.data) return;
+
+  queryClient.setQueryData(queryKey, patch(state.data));
+  if (state.isInvalidated) {
+    void queryClient.invalidateQueries({ queryKey, refetchType: 'none' });
+  }
+}
+
+export const useUpdateAffectedTables = () => {
   const queryClient = useQueryClient();
 
-  const updateAffectedTables = useCallback(
-    async (affectedTableIds: string[]) => {
+  return useCallback(
+    async (
+      schemaId: string,
+      affectedTableIds: string[],
+      options?: RefreshOptions,
+    ) => {
       if (affectedTableIds.length === 0) return;
-      try {
-        const snapshots = await getTableSnapshots(affectedTableIds);
+      const isRecovery = options?.mode === 'recovery';
+      const existingOnly = isRecovery || options?.mode === 'move';
+      const queryKey = erdKeys.schemaSnapshots(schemaId);
 
-        const deletedTableIds = affectedTableIds.filter(
-          (id) => !(id in snapshots),
-        );
+      async function refresh(tableIds: string[]) {
+        const beforeRefresh =
+          queryClient.getQueryData<SchemaSnapshotsResponse>(
+            queryKey,
+          )?.snapshots;
+        const conflicts: string[] = [];
+        const snapshots = await getTableSnapshots(tableIds, {
+          errorPolicy: isRecovery ? 'suppress-toast' : 'default',
+        });
 
-        queryClient.setQueryData<SchemaSnapshotsResponse>(
-          erdKeys.schemaSnapshots(schemaId),
-          (old) => {
-            const knownRevision =
-              collaborationStore.getSchemaRevision(schemaId);
+        patchSchemaSnapshots(queryClient, schemaId, (old) => {
+          const knownRevision = collaborationStore.getSchemaRevision(schemaId);
 
-            if (!old) {
-              return {
-                currentRevision: knownRevision ?? 0,
-                snapshots,
-              };
+          const updated = { ...old.snapshots };
+          for (const id of tableIds) {
+            if (existingOnly && !old.snapshots[id]) continue;
+            if (old.snapshots[id] !== beforeRefresh?.[id]) {
+              if (!isRecovery) conflicts.push(id);
+              continue;
             }
+            if (snapshots[id]) updated[id] = snapshots[id];
+            else delete updated[id];
+          }
 
-            const updated = { ...old.snapshots, ...snapshots };
-            deletedTableIds.forEach((id) => delete updated[id]);
+          return {
+            currentRevision:
+              knownRevision === null
+                ? old.currentRevision
+                : Math.max(old.currentRevision, knownRevision),
+            snapshots: updated,
+          };
+        });
+        return conflicts;
+      }
 
-            return {
-              currentRevision:
-                knownRevision === null
-                  ? old.currentRevision
-                  : Math.max(old.currentRevision, knownRevision),
-              snapshots: updated,
-            };
-          },
-        );
+      try {
+        const conflicts = await refresh(affectedTableIds);
+        if (conflicts.length) await refresh(conflicts);
       } catch (error) {
         reportUnexpectedError(error, {
           context: 'Unexpected diagram cache refresh failure.',
         });
-        queryClient.invalidateQueries({
+        await queryClient.invalidateQueries({
           queryKey: erdKeys.schemaSnapshots(schemaId),
+          refetchType: isRecovery ? 'none' : 'active',
         });
       }
     },
-    [schemaId, queryClient],
+    [queryClient],
+  );
+};
+
+export const useErdCache = (schemaId: string) => {
+  const queryClient = useQueryClient();
+  const updateTables = useUpdateAffectedTables();
+  const updateAffectedTables = useCallback(
+    (tableIds: string[], options?: RefreshOptions) =>
+      updateTables(schemaId, tableIds, options),
+    [schemaId, updateTables],
   );
 
   const removeAndUpdate = useCallback(
     async (removedTableId: string, affectedTableIds: string[]) => {
-      queryClient.setQueryData<SchemaSnapshotsResponse>(
-        erdKeys.schemaSnapshots(schemaId),
-        (old) => {
-          if (!old) return old;
-          const { [removedTableId]: _, ...rest } = old.snapshots;
+      patchSchemaSnapshots(queryClient, schemaId, (old) => {
+        const { [removedTableId]: _, ...rest } = old.snapshots;
 
-          return {
-            ...old,
-            snapshots: rest,
-          };
-        },
-      );
+        return {
+          ...old,
+          snapshots: rest,
+        };
+      });
       await updateAffectedTables(affectedTableIds);
     },
     [schemaId, queryClient, updateAffectedTables],

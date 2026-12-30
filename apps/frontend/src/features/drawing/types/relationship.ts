@@ -1,3 +1,4 @@
+import type { useRelationshipDrag } from '../hooks/useRelationshipDrag';
 import type { Point } from './index';
 
 export const RELATIONSHIP_TYPES = {
@@ -69,21 +70,20 @@ export type RelationshipExtra = {
   pkHandle?: string;
 } & Partial<CrossDirectionControlPoints>;
 
+export type ControlPointMove = {
+  points: CrossDirectionControlPoints;
+  handleIndex: number;
+  isCrossDirection: boolean;
+  tableIds: string[];
+};
+
 export interface EdgeData extends Record<string, unknown> {
   relationshipType: RelationshipType;
   isNonIdentifying: boolean;
   controlPoint1?: Point;
   controlPoint2?: Point;
-  onControlPointDragEnd?: (
-    id: string,
-    controlPoint1: Point,
-    controlPoint2?: Point,
-  ) => void;
-  onControlPointDrag?: (
-    id: string,
-    controlPoint1: Point,
-    controlPoint2?: Point,
-  ) => void;
+  controlPointDrag?: ReturnType<typeof useRelationshipDrag>;
+  controlPointDraft?: { readonly position: ControlPointMove };
 }
 
 export type ValidationSuccess = {
