@@ -30,7 +30,7 @@ export const ReadOnlyTableNode = memo(({ id, data }: TableProps) => {
       <div className="flex items-center gap-2.5 border-b border-schemafy-glass-border/65 bg-schemafy-table-header-bg px-3 py-2.5 text-schemafy-text">
         <TableName tableName={tableName} />
       </div>
-      <div className="nowheel nopan schemafy-scrollbar max-h-96 divide-y divide-schemafy-glass-border/45 overflow-y-auto">
+      <div className="nowheel nopan pointer-events-auto schemafy-scrollbar max-h-96 divide-y divide-schemafy-glass-border/45 overflow-y-auto">
         {columns.map((column) => (
           <ViewModeColumn key={column.id} column={column} />
         ))}

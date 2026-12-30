@@ -52,7 +52,18 @@ const productColumns = [
 ];
 
 const snapshots = {
-  main: { customers: table('customers', 0), orders: table('orders', 440) },
+  main: {
+    customers: {
+      ...table('customers', 0),
+      columns: Array.from({ length: 20 }, (_, i) => ({
+        id: i === 0 ? 'id' : `column_${i}`,
+        name: i === 0 ? 'id' : `column_${i}`,
+        dataType: 'BIGINT',
+        typeArguments: {},
+      })),
+    },
+    orders: table('orders', 440),
+  },
   catalog: {
     products: {
       ...table('products', 0, 'catalog'),

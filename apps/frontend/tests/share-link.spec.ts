@@ -47,6 +47,22 @@ test('비로그인 방문자는 초기 응답 하나로 ERD와 미니맵을 보�
   expect(credentials).toEqual([]);
 });
 
+test('긴 테이블 위에서 휠을 내리면 캔버스 배율을 유지하며 컬럼이 스크롤된다', async ({
+  page,
+}) => {
+  await mockShare(page);
+  await page.goto('/share/demo');
+  const columns = page.locator('[data-id="customers"] .nowheel');
+  const viewport = page.locator('.react-flow__viewport');
+  await columns.hover();
+  const transform = await viewport.evaluate((el) => el.style.transform);
+  await page.mouse.wheel(0, 400);
+  await expect
+    .poll(() => columns.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  expect(await viewport.evaluate((el) => el.style.transform)).toBe(transform);
+});
+
 test('공개 ERD에서는 BTREE 인덱스에만 정렬 방향을 표시한다', async ({
   page,
 }) => {
@@ -277,7 +293,10 @@ test('링크 발급 실패 시 공개 표시와 링크가 생기지 않는다', 
   await mockShare(page, 'ADMIN');
   await page.route('**/projects/p1/share-link', (route) =>
     route.request().method() === 'PATCH'
-      ? route.fulfill({ status: 503, json: {} })
+      ? route.fulfill({
+          status: 503,
+          json: { code: 'SERVICE_UNAVAILABLE', category: 'SILENT' },
+        })
       : route.fallback(),
   );
   await page.goto('/project/p1');
@@ -288,9 +307,38 @@ test('링크 발급 실패 시 공개 표시와 링크가 생기지 않는다', 
   );
   await copy.click();
   await response;
+  await expect(
+    page.getByText('Could not turn on link sharing. Please try again.'),
+  ).toBeVisible();
   await expect(copy).toBeEnabled();
   await expect(page.getByLabel('Share link', { exact: true })).toHaveCount(0);
   await expect(page.getByText('Public', { exact: true })).toHaveCount(0);
+});
+
+test('공유 비활성화 실패 시 안내를 한 번 표시하고 공개 상태를 유지한다', async ({
+  page,
+}) => {
+  await mockShare(page, 'ADMIN');
+  await page.route('**/projects/p1/share-link', (route) =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({
+          status: 503,
+          json: { code: 'SERVICE_UNAVAILABLE', category: 'USER_FEEDBACK' },
+        })
+      : route.fulfill({ json: { code: 'demo', isActive: true } }),
+  );
+  await page.goto('/project/p1');
+  await page.getByRole('button', { name: 'Share', exact: true }).click();
+  const toggle = page.getByRole('switch', { name: 'Link sharing' });
+  await toggle.click();
+  await page.getByRole('button', { name: 'Turn off' }).click();
+  await expect(
+    page.getByText('Could not turn off link sharing. Please try again.'),
+  ).toBeVisible();
+  await expect(page.locator('[data-sonner-toast]')).toHaveCount(1);
+  await expect(toggle).toBeChecked();
+  await expect(toggle).toBeEnabled();
+  await expect(page.getByText('Public', { exact: true })).toBeVisible();
 });
 
 test('세션 복원 장애를 비로그인으로 처리하지 않고 재시도 후 멤버로 이동한다', async ({

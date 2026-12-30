@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import type {
   CreateProjectInvitationRequest,
   CreateProjectRequest,
@@ -63,6 +64,13 @@ export const useUpdateProjectShareLinkMutation = (projectId: string) => {
   return useMutation({
     mutationFn: (data: UpdateProjectShareLinkRequest) =>
       updateProjectShareLink(projectId, data),
+    onError: (_, { isActive }) => {
+      toast.error(
+        isActive
+          ? 'Could not turn on link sharing. Please try again.'
+          : 'Could not turn off link sharing. Please try again.',
+      );
+    },
     onSuccess: async (shareLink) => {
       await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData(queryKey, shareLink);

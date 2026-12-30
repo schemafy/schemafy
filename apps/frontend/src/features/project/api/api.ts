@@ -75,9 +75,11 @@ export const updateProjectShareLink = async (
   projectId: string,
   data: UpdateProjectShareLinkRequest,
 ): Promise<ProjectShareLinkResponse> => {
+  const config: RequestConfigWithMeta = { errorPolicy: 'suppress-toast' };
   const response = await apiClient.patch<ProjectShareLinkResponse>(
     `/projects/${projectId}/share-link`,
     data,
+    config,
   );
   return response.data;
 };
