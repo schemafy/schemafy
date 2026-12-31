@@ -10,7 +10,11 @@ import { reaction } from 'mobx';
 import { Suspense, useEffect } from 'react';
 
 const isProtectedPath = (pathname: string) => {
-  return pathname === '/workspace' || pathname.startsWith('/project/');
+  return (
+    pathname === '/workspace' ||
+    pathname === '/settings' ||
+    pathname.startsWith('/project/')
+  );
 };
 
 const App = observer(() => {

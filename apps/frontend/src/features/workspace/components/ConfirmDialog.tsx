@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import {
   Button,
   Dialog,
@@ -6,6 +7,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components';
+import { reportUnexpectedError } from '@/lib';
 
 interface ConfirmDialogProps {
   open: boolean;
@@ -13,7 +15,7 @@ interface ConfirmDialogProps {
   title: string;
   description: string;
   confirmLabel: string;
-  onConfirm: () => void;
+  onConfirm: () => void | Promise<void>;
 }
 
 export const ConfirmDialog = ({
@@ -24,8 +26,32 @@ export const ConfirmDialog = ({
   confirmLabel,
   onConfirm,
 }: ConfirmDialogProps) => {
+  const [isConfirming, setIsConfirming] = useState(false);
+
+  const handleConfirm = async () => {
+    if (isConfirming) return;
+
+    setIsConfirming(true);
+    try {
+      await onConfirm();
+      onOpenChange(false);
+    } catch (error) {
+      reportUnexpectedError(error, {
+        context: 'Unexpected error while confirming the dialog action.',
+        userMessage: 'Something went wrong. Please try again.',
+      });
+    } finally {
+      setIsConfirming(false);
+    }
+  };
+
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
+    <Dialog
+      open={open}
+      onOpenChange={(nextOpen) => {
+        if (!isConfirming) onOpenChange(nextOpen);
+      }}
+    >
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>
@@ -37,6 +63,7 @@ export const ConfirmDialog = ({
           <Button
             variant="outline"
             size="sm"
+            disabled={isConfirming}
             onClick={() => onOpenChange(false)}
           >
             Cancel
@@ -45,10 +72,8 @@ export const ConfirmDialog = ({
             variant="none"
             size="sm"
             className="bg-schemafy-destructive text-white"
-            onClick={() => {
-              onConfirm();
-              onOpenChange(false);
-            }}
+            disabled={isConfirming}
+            onClick={() => void handleConfirm()}
           >
             {confirmLabel}
           </Button>

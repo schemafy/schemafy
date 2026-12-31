@@ -1,4 +1,12 @@
-import { Controller, Get, Post, Res } from '@nestjs/common';
+import {
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Post,
+  Res,
+} from '@nestjs/common';
 import * as express from 'express';
 import { AuthService } from './auth.service';
 import { AuthHeader } from '../common/decorators/auth-header.decorator';
@@ -24,5 +32,18 @@ export class AuthController {
     }
 
     return data;
+  }
+
+  @Delete('/users/me')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  async withdrawAccount(
+    @Res({ passthrough: true }) res: express.Response,
+    @AuthHeader() authHeader: string,
+  ) {
+    const { setCookies } = await this.authService.withdrawAccount(authHeader);
+
+    for (const cookie of setCookies) {
+      res.append('Set-Cookie', cookie);
+    }
   }
 }
